@@ -17,7 +17,7 @@ new class extends Component {
 
     public function save(): void
     {
-        $this->authorizeAdmin();
+        $this->authorizeAdminOr('dok');
 
         try {
             $this->form->save();

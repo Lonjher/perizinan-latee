@@ -212,7 +212,9 @@ new class extends Component {
                                                     RegulationStatus::AKTIF()->value => 'emerald',
                                                     RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()->value => 'amber',
                                                     RegulationStatus::DITOLAK()->value => 'rose',
-                                                    RegulationStatus::DIJADWALKAN()->value => 'sky',
+                                                    RegulationStatus::DIJADWALKAN()->value => 'indigo',
+                                                    RegulationStatus::SELESAI()->value => 'sky',
+                                                    RegulationStatus::KADALUARSA()->value => 'orange',
                                                     default => 'zinc',
                                                 };
                                             @endphp
@@ -420,7 +422,7 @@ new class extends Component {
                         @endcan
                     @endif
 
-                    @if ($statusEnum?->equals(RegulationStatus::AKTIF()))
+                    @if ($statusEnum?->equals(RegulationStatus::AKTIF(), RegulationStatus::KADALUARSA()))
                         @can('create', [\App\Models\PermissionExtension::class, $p])
                             <button type="button"
                                 x-on:click="$dispatch('open-create-extension', { permissionId: {{ $permissionId }} })"

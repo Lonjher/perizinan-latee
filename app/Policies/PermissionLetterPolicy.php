@@ -39,7 +39,7 @@ class PermissionLetterPolicy
         return $user->hasRole('admin');
     }
 
-    public function print(User $user, PermissionLetter $letter): bool
+    public function print(User $user, ?PermissionLetter $letter = null): bool
     {
         return $user->hasRole('admin')
             || ($user->can('permission-letters.print') && $user->hasRole('bk'));

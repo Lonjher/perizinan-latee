@@ -141,7 +141,10 @@ class EvaluateSantriPermissionsDueCommand extends Command
         SantriPermission::query()
             ->where('permission_status', false)
             ->whereNull('actual_finished_date')
-            ->where('regulation_status', RegulationStatus::AKTIF()->value)
+            ->whereIn('regulation_status', [
+                RegulationStatus::AKTIF()->value,
+                RegulationStatus::KADALUARSA()->value,
+            ])
             ->whereDoesntHave('extensions')
             ->where(function ($query) use ($cutoffDateString): void {
                 $query->where(function ($sub) use ($cutoffDateString): void {
@@ -317,6 +320,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
                             $cond->where('permission_status', true)
                                 ->orWhereNotNull('actual_finished_date')
                                 ->orWhereIn('regulation_status', $terminalStatuses)
+                                ->orWhere('regulation_status', RegulationStatus::KADALUARSA()->value)
                                 ->orWhere('is_due', true)
                                 ->orWhere(function ($sub) use ($cutoffDateString): void {
                                     $sub->whereNotNull('effective_end_date')

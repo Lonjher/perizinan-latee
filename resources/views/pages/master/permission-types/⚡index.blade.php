@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\SantriPermissionType;
+use App\Livewire\Concerns\AuthorizesAdmin;
 use Flux\Flux;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Livewire\Attributes\Computed;
@@ -11,6 +12,7 @@ use Livewire\WithPagination;
 
 new #[Title('Jenis Izin')]
     class extends Component {
+    use AuthorizesAdmin;
     use WithPagination;
 
     public string $search = '';
@@ -29,7 +31,7 @@ new #[Title('Jenis Izin')]
 
     public function delete(int $id): void
     {
-        abort_unless(auth()->user()?->hasRole('admin'), 403);
+        $this->authorizeAdminOr('kamtib');
 
         $type = SantriPermissionType::query()->findOrFail($id);
         $type->delete();

@@ -133,6 +133,34 @@ class SantriPermissionServiceTest extends TestCase
         ]);
     }
 
+    public function test_on_time_extension_preserves_the_active_letter(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-16');
+
+        $permission = SantriPermission::factory()->create([
+            'start_date' => '2026-12-10',
+            'last_date' => '2026-12-20',
+            'effective_end_date' => '2026-12-20',
+            'regulation_status' => RegulationStatus::AKTIF(),
+            'is_due' => false,
+            'actual_finished_date' => null,
+        ]);
+        $letter = PermissionLetter::factory()->create([
+            'santri_permission_id' => $permission->id,
+            'effective_date' => '2026-12-10',
+            'status' => true,
+        ]);
+
+        app(SantriPermissionService::class)->extendPermission($permission, [
+            'last_new_permission_date' => '2026-12-25',
+            'submission_method' => 'offline',
+            'reason' => 'Perpanjangan tepat waktu',
+        ]);
+
+        $this->assertTrue((bool) $letter->fresh()?->status);
+        $this->assertSame('2026-12-10', $letter->fresh()?->effective_date?->toDateString());
+    }
+
     public function test_late_extension_converts_lambat_kembali_to_lambat_perpanjang_and_reactivates_letter(): void
     {
         CarbonImmutable::setTestNow('2026-12-16');

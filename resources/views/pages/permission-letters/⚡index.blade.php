@@ -89,7 +89,7 @@ new #[Title('Surat Izin Santri')]
 
     public function openExportModal(): void
     {
-        $this->authorize('create', \App\Models\PermissionLetter::class);
+        $this->authorize('print', \App\Models\PermissionLetter::class);
 
         $this->resetValidation(['exportInstitutionIds', 'exportEffectiveDate', 'exportFormat']);
         $this->exportInstitutionIds = $this->institutionFilter !== '' ? [$this->institutionFilter] : [];
@@ -144,6 +144,8 @@ new #[Title('Surat Izin Santri')]
 
     public function startExport(PermissionLetterService $service)
     {
+        $this->authorize('print', \App\Models\PermissionLetter::class);
+
         $this->validate([
             'exportInstitutionIds' => ['required', 'array', 'min:1'],
             'exportInstitutionIds.*' => ['integer', 'exists:formal_institutions,id'],
@@ -178,6 +180,8 @@ new #[Title('Surat Izin Santri')]
 
     public function processNextExport(PermissionLetterService $service)
     {
+        $this->authorize('print', \App\Models\PermissionLetter::class);
+
         if (empty($this->exportQueue)) {
             $this->showExportModal = false;
             unset($this->letters);
@@ -218,7 +222,7 @@ new #[Title('Surat Izin Santri')]
 
     public function exportSelected(string $format, PermissionLetterService $service)
     {
-        $this->authorize('create', \App\Models\PermissionLetter::class);
+        $this->authorize('print', \App\Models\PermissionLetter::class);
 
         if (empty($this->selectedLetterIds)) {
             Flux::toast(text: 'Pilih minimal satu surat izin terlebih dahulu.', variant: 'warning');

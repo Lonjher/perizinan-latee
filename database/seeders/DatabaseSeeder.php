@@ -12,7 +12,7 @@ class DatabaseSeeder extends Seeder
             PermissionRoleSeeder::class,
             MasterDataSeeder::class,
             UserSeeder::class,
-            // SantriSeeder::class,
+            SantriSeeder::class,
         ]);
     }
 }

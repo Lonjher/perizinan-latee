@@ -93,6 +93,7 @@ new class extends Component {
                 'anamnesias:id,name',
             ])
             ->findOrFail($id);
+        $this->authorize('update', $permission);
 
         $this->permissionId = $permission->id;
         $this->santriName = $permission->santri?->name ?? '—';
@@ -134,6 +135,9 @@ new class extends Component {
 
     public function save(): void
     {
+        $permission = SantriPermission::query()->findOrFail($this->permissionId);
+        $this->authorize('update', $permission);
+
         if (! $this->form->is_sick) {
             $this->form->service_type_id = null;
             $this->form->anamnesias = [];
@@ -180,9 +184,6 @@ new class extends Component {
             ]);
 
             $data = $validated['form'];
-            $permission = SantriPermission::query()->findOrFail($this->permissionId);
-            $this->authorize('update', $permission);
-
             $transitionedToHome = ! (bool) $permission->is_home && (bool) $data['is_home'];
             $tpToPDate = $permission->tp_to_p_date?->toDateString();
             $regulationStatus = RegulationStatus::from($data['regulation_status']);

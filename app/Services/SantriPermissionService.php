@@ -269,11 +269,6 @@ class SantriPermissionService
                                 );
                             }
                         }
-                    } else {
-                        PermissionLetter::query()
-                            ->where('santri_permission_id', $lockedPermission->getKey())
-                            ->where('status', true)
-                            ->update(['status' => false]);
                     }
                 } else {
                     $santri = $lockedPermission->santri()->with('formalInstitutionClass')->first();

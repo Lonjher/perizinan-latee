@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Anamnesia;
+use App\Livewire\Concerns\AuthorizesAdmin;
 use Flux\Flux;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Livewire\Attributes\Computed;
@@ -10,6 +11,7 @@ use Livewire\Component;
 use Livewire\WithPagination;
 
 new #[Title('Anamnesa')] class extends Component {
+    use AuthorizesAdmin;
     use WithPagination;
 
     public string $search = '';
@@ -28,7 +30,7 @@ new #[Title('Anamnesa')] class extends Component {
 
     public function delete(int $id): void
     {
-        abort_unless(auth()->user()?->hasRole('admin'), 403);
+        $this->authorizeAdminOr('dok');
 
         $anamnesia = Anamnesia::query()->findOrFail($id);
         $anamnesia->delete();

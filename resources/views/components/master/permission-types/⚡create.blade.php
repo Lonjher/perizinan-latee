@@ -12,7 +12,7 @@ new class extends Component {
 
     public function save(): void
     {
-        $this->authorizeAdmin();
+        $this->authorizeAdminOr('kamtib');
 
         $validated =$this->validate([
             'name' => [

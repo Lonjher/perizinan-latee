@@ -96,6 +96,30 @@ class EvaluateSantriPermissionsDueCommandTest extends TestCase
         $this->assertSame($firstCount, $secondCount);
     }
 
+    public function test_command_updates_day_count_for_already_expired_permissions(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-16');
+
+        $permission = SantriPermission::factory()->create([
+            'effective_end_date' => '2026-12-15',
+            'regulation_status' => RegulationStatus::AKTIF(),
+            'is_due' => false,
+            'actual_finished_date' => null,
+        ]);
+
+        $this->artisan('permissions:evaluate-due')->assertExitCode(0);
+
+        $violation = SantriViolation::query()
+            ->where('santri_permission_id', $permission->id)
+            ->firstOrFail();
+        $this->assertSame(1, $violation->day_count);
+
+        CarbonImmutable::setTestNow('2026-12-17');
+        $this->artisan('permissions:evaluate-due')->assertExitCode(0);
+
+        $this->assertSame(2, $violation->fresh()?->day_count);
+    }
+
     public function test_command_activates_scheduled_permissions_when_start_date_arrives(): void
     {
         CarbonImmutable::setTestNow('2026-12-18');

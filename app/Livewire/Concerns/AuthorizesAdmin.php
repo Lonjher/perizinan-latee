@@ -6,6 +6,11 @@ trait AuthorizesAdmin
 {
     protected function authorizeAdmin(): void
     {
-        abort_unless(auth()->user()?->hasRole('admin'), 403);
+        $this->authorizeAdminOr();
+    }
+
+    protected function authorizeAdminOr(string ...$roles): void
+    {
+        abort_unless(auth()->user()?->hasAnyRole(array_merge(['admin'], $roles)), 403);
     }
 }

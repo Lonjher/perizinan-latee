@@ -217,6 +217,7 @@ new #[Title('Peran & Akses')]
             'finish' => 'Selesaikan',
             'print' => 'Cetak / Export',
             'delete' => 'Hapus',
+            'revoke' => 'Cabut Surat',
         ];
 
         $groups = [];

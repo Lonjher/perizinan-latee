@@ -14,7 +14,7 @@ new class extends Component {
 
     public function load(int $id): void
     {
-        $this->authorizeAdmin();
+        $this->authorizeAdminOr('dok');
 
         $this->resetErrorBag();
         $this->resetValidation();
@@ -26,7 +26,7 @@ new class extends Component {
 
     public function save(): void
     {
-        $this->authorizeAdmin();
+        $this->authorizeAdminOr('dok');
 
         $validated = $this->validate([
             'name' => [

@@ -2,6 +2,7 @@
 
 use App\Models\Santri;
 use App\Models\SantriImport;
+use App\Livewire\Concerns\AuthorizesAdmin;
 use Flux\Flux;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -10,6 +11,8 @@ use Livewire\Attributes\On;
 use Livewire\Component;
 
 new class extends Component {
+    use AuthorizesAdmin;
+
     public bool $show = false;
 
     public ?int $importId = null;
@@ -61,6 +64,8 @@ new class extends Component {
 
     public function confirmCancel(): void
     {
+        $this->authorizeAdmin();
+
         $record = $this->importRecord;
         if (! $record || ! $record->isRunning()) {
             $this->confirmingCancel = false;
