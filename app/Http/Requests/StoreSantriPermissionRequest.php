@@ -12,17 +12,6 @@ use Spatie\Enum\Laravel\Rules\EnumRule;
 
 class StoreSantriPermissionRequest extends FormRequest
 {
-    use TransformsEnums;
-
-    /**
-    * @return array<string, class-string<Enum>>
-    */
-    protected function getEnumsToTransform(): array
-    {
-        return [
-            'regulation_status' => RegulationStatus::class,
-        ];
-    }
 
     public function authorize(): bool
     {

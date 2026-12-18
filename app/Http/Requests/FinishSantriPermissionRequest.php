@@ -12,17 +12,42 @@ use Spatie\Enum\Laravel\Rules\EnumRule;
 
 class FinishSantriPermissionRequest extends FormRequest
 {
-    use TransformsEnums;
-
-    /**
-     * @return array<string, class-string>
-     */
-    protected function getEnumsToTransform(): array
+    protected function prepareForValidation(): void
     {
-        return [
-            'regulation_status' => RegulationStatus::class,
-            'violation_type' => ViolationType::class,
-        ];
+        $merge = [];
+
+        if ($this->filled('regulation_status') && is_string($this->input('regulation_status'))) {
+            $status = RegulationStatus::tryFrom($this->input('regulation_status'));
+            if ($status !== null) {
+                $merge['regulation_status'] = $status->value;
+            }
+        }
+
+        if ($this->filled('violation_type') && is_string($this->input('violation_type'))) {
+            $violation = ViolationType::tryFrom($this->input('violation_type'));
+            if ($violation !== null) {
+                $merge['violation_type'] = $violation->value;
+            }
+        }
+
+        if ($merge !== []) {
+            $this->merge($merge);
+        }
+    }
+
+    private function resolvePermission(): ?SantriPermission
+    {
+        $permission = $this->route('permission');
+
+        if ($permission instanceof SantriPermission) {
+            return $permission;
+        }
+
+        if (is_scalar($permission)) {
+            return SantriPermission::query()->find($permission);
+        }
+
+        return null;
     }
 
     public function authorize(): bool
@@ -32,8 +57,7 @@ class FinishSantriPermissionRequest extends FormRequest
             return false;
         }
 
-        /** @var SantriPermission|null $permission */
-        $permission = $this->route('permission');
+        $permission = $this->resolvePermission();
         if (! $permission instanceof SantriPermission) {
             return false;
         }
@@ -46,8 +70,7 @@ class FinishSantriPermissionRequest extends FormRequest
      */
     public function rules(): array
     {
-        /** @var SantriPermission|null $permission */
-        $permission = $this->route('permission');
+        $permission = $this->resolvePermission();
 
         $finishedRules = ['required', 'date'];
         if ($permission?->start_date !== null) {

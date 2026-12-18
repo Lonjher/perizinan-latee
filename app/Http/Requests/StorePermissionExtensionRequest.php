@@ -13,16 +13,27 @@ use Spatie\Enum\Laravel\Rules\EnumRule;
 
 class StorePermissionExtensionRequest extends FormRequest
 {
-    use TransformsEnums;
-
-    /**
-     * @return array<string, class-string<Enum>>
-     */
-    protected function getEnumsToTransform(): array
+    protected function prepareForValidation(): void
     {
-        return [
-            'regulation_status' => RegulationStatus::class,
-        ];
+        $merge = [];
+
+        if ($this->filled('regulation_status') && is_string($this->input('regulation_status'))) {
+            $status = RegulationStatus::tryFrom($this->input('regulation_status'));
+            if ($status !== null) {
+                $merge['regulation_status'] = $status->value;
+            }
+        }
+
+        if ($this->filled('violation_type') && is_string($this->input('violation_type'))) {
+            $violation = ViolationType::tryFrom($this->input('violation_type'));
+            if ($violation !== null) {
+                $merge['violation_type'] = $violation->value;
+            }
+        }
+
+        if ($merge !== []) {
+            $this->merge($merge);
+        }
     }
 
     public function authorize(): bool
@@ -32,8 +43,12 @@ class StorePermissionExtensionRequest extends FormRequest
             return false;
         }
 
-        /** @var SantriPermission|null $permission */
-        $permission = $this->route('permission');
+        $routePermission = $this->route('permission');
+        $permission = $routePermission instanceof SantriPermission
+            ? $routePermission
+            : (is_scalar($routePermission)
+                ? SantriPermission::query()->find($routePermission)
+                : null);
 
         return $user->can('create', [PermissionExtension::class, $permission]);
     }
