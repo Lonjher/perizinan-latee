@@ -24,14 +24,14 @@ class SantriPermissionService
     {
         return DB::transaction(function () use ($data, $anamnesias): SantriPermission {
             $isSick = (bool) ($data['is_sick'] ?? false);
-            $lastDate = $data['last_date'] !== null
+            $lastDate = isset($data['last_date']) && $data['last_date'] !== ''
                 ? Carbon::parse($data['last_date'])->startOfDay()
                 : null;
 
             $regulationStatus = $data['regulation_status'] instanceof RegulationStatus
                 ? $data['regulation_status']
                 : RegulationStatus::from((string) ($data['regulation_status'] ?? RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()->value));
-            
+
             $tpToPDate = isset($data['tp_to_p_date']) && $data['tp_to_p_date'] !== ''
                 ? Carbon::parse((string) $data['tp_to_p_date'])->startOfDay()
                 : null;
@@ -89,6 +89,14 @@ class SantriPermissionService
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            if ($lockedPermission->regulation_status->isTerminal()) {
+                throw new InvalidArgumentException('Perizinan dengan status terminal tidak dapat diperpanjang.');
+            }
+
+            if ($lockedPermission->actual_finished_date !== null) {
+                throw new InvalidArgumentException('Perizinan yang sudah selesai tidak dapat diperpanjang.');
+            }
+
             $previousDeadline = $lockedPermission->effective_end_date ?? $lockedPermission->last_date;
             if ($previousDeadline === null) {
                 throw new InvalidArgumentException('Perizinan tidak memiliki tanggal batas akhir sebelumnya untuk diperpanjang.');
@@ -138,13 +146,22 @@ class SantriPermissionService
 
     /**
      * Menyelesaikan perizinan (`actual_finished_date` + `permission_status = true`)
-     * dan mencatat `lambat_kembali` atau `lambat_verifikasi` jika melewati batas efektif.
+     * dan mencatat/memperbarui `lambat_kembali` atau `lambat_verifikasi` jika melewati batas efektif.
      */
     public function finishPermission(
         SantriPermission $permission,
-        CarbonInterface|string $actualFinishedDate
+        CarbonInterface|string $actualFinishedDate,
+        ?RegulationStatus $regulationStatus = null,
+        ?bool $isExemption = null,
+        ?string $exemptionExcuse = null
     ): SantriPermission {
-        return DB::transaction(function () use ($permission, $actualFinishedDate): SantriPermission {
+        return DB::transaction(function () use (
+            $permission,
+            $actualFinishedDate,
+            $regulationStatus,
+            $isExemption,
+            $exemptionExcuse
+        ): SantriPermission {
             /** @var SantriPermission $lockedPermission */
             $lockedPermission = SantriPermission::query()
                 ->whereKey($permission->getKey())
@@ -154,11 +171,17 @@ class SantriPermissionService
             $finishedDate = Carbon::parse($actualFinishedDate)->startOfDay();
             $deadline = $lockedPermission->effective_end_date ?? $lockedPermission->last_date;
 
-            $lockedPermission->update([
+            $updatePayload = [
                 'actual_finished_date' => $finishedDate,
                 'permission_status' => true,
                 'is_due' => false,
-            ]);
+            ];
+
+            if ($regulationStatus !== null) {
+                $updatePayload['regulation_status'] = $regulationStatus;
+            }
+
+            $lockedPermission->update($updatePayload);
 
             if ($deadline !== null) {
                 $lateDays = $this->calculateLateDays($deadline, $finishedDate);
@@ -168,18 +191,40 @@ class SantriPermissionService
                         ? ViolationType::LAMBAT_KEMBALI()
                         : ViolationType::LAMBAT_VERIFIKASI();
 
-                    SantriViolation::create([
-                        'santri_permission_id' => $lockedPermission->getKey(),
-                        'santri_id' => $lockedPermission->santri_id,
-                        'permission_extension_id' => null,
-                        'violation_type' => $violationType,
-                        'day_count' => $lateDays,
-                        'is_verified' => false,
-                    ]);
+                    $existing = SantriViolation::query()
+                        ->where('santri_permission_id', $lockedPermission->getKey())
+                        ->whereNull('permission_extension_id')
+                        ->where('violation_type', $violationType->value)
+                        ->first();
+
+                    $exemptionPayload = [];
+                    if ($isExemption !== null || $exemptionExcuse !== null) {
+                        $exemptionPayload = [
+                            'is_exemption' => $isExemption,
+                            'exemption_excuse' => $exemptionExcuse,
+                        ];
+                    }
+
+                    if ($existing instanceof SantriViolation) {
+                        $existing->update([
+                            'day_count' => max((int) ($existing->day_count ?? 0), $lateDays),
+                            ...$exemptionPayload,
+                        ]);
+                    } else {
+                        SantriViolation::create([
+                            'santri_permission_id' => $lockedPermission->getKey(),
+                            'santri_id' => $lockedPermission->santri_id,
+                            'permission_extension_id' => null,
+                            'violation_type' => $violationType,
+                            'day_count' => $lateDays,
+                            'is_verified' => false,
+                            ...$exemptionPayload,
+                        ]);
+                    }
                 }
             }
 
-            return $lockedPermission->fresh(['violations']) ?? $permission;
+            return $lockedPermission->fresh(['violations']) ?? $lockedPermission;
         });
     }
 

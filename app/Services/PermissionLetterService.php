@@ -59,7 +59,7 @@ class PermissionLetterService
      */
     public function verificationUrl(PermissionLetter $letter): string
     {
-        return url('/surat-izin/verifikasi/'.$letter->verification_token);
+        return url('/surat-izin/verifikasi/' . $letter->verification_token);
     }
 
     protected function generateUniqueToken(): string

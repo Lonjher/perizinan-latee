@@ -57,10 +57,11 @@ class ServiceTypeForm extends Form
 
     public function save(): ServiceType
     {
+        $this->slug = filled($this->slug)
+            ? Str::slug($this->slug)
+            : Str::slug($this->name);
+
         $validated = $this->validate();
-        $validated['slug'] = filled($validated['slug'] ?? null)
-            ? Str::slug($validated['slug'])
-            : Str::slug($validated['name']);
 
         $record = $this->serviceType
             ? tap($this->serviceType)->update($validated)->fresh()

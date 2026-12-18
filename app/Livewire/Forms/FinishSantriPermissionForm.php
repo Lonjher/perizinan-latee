@@ -42,7 +42,7 @@ class FinishSantriPermissionForm extends Form
                 'nullable',
                 'string',
                 'max:255',
-                Rule::requiredIf(fn () => filter_var($this->is_exemption, FILTER_VALIDATE_BOOLEAN)),
+                Rule::requiredIf(fn() => filter_var($this->is_exemption, FILTER_VALIDATE_BOOLEAN)),
             ],
         ];
     }
@@ -50,32 +50,24 @@ class FinishSantriPermissionForm extends Form
     public function submit(SantriPermission $permission, SantriPermissionService $service): SantriPermission
     {
         $rules = $this->rules();
-        $rules['actual_finished_date'][] = 'after_or_equal:' . $permission->start_date->toDateString();
+        $rules['actual_finished_date'][] = 'after_or_equal:'.$permission->start_date->toDateString();
 
         $this->validate($rules);
 
+        $regulationStatus = ($this->regulation_status !== null && $this->regulation_status !== '')
+            ? RegulationStatus::from($this->regulation_status)
+            : null;
+
         $updatedPermission = $service->finishPermission(
-            $permission,
-            $this->actual_finished_date
+            permission: $permission,
+            actualFinishedDate: (string) $this->actual_finished_date,
+            regulationStatus: $regulationStatus,
+            isExemption: $this->is_exemption,
+            exemptionExcuse: $this->exemption_excuse
         );
-
-        if ($this->regulation_status !== null && $this->regulation_status !== '') {
-            $updatedPermission->update([
-                'regulation_status' => RegulationStatus::from($this->regulation_status),
-            ]);
-        }
-
-        if ($this->is_exemption !== null || $this->exemption_excuse !== null) {
-            $updatedPermission->violations()
-                ->latest('id')
-                ->first()?->update([
-                    'is_exemption' => $this->is_exemption,
-                    'exemption_excuse' => $this->exemption_excuse,
-                ]);
-        }
 
         $this->reset();
 
-        return $updatedPermission->fresh(['violations']);
+        return $updatedPermission;
     }
 }

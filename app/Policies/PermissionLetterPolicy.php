@@ -24,6 +24,12 @@ class PermissionLetterPolicy
             return false;
         }
 
+        if ($permission !== null) {
+            if ($permission->actual_finished_date !== null || $permission->regulation_status->isTerminal()) {
+                return false;
+            }
+        }
+
         if ($user->hasRole('kamtib')) {
             return true;
         }
@@ -45,9 +51,7 @@ class PermissionLetterPolicy
             return true;
         }
 
-        $permission = $letter->permission;
-
-        return $user->hasRole('dok') && (bool) $permission->is_sick;
+        return $user->hasRole('dok') && (bool) $letter->permission?->is_sick;
     }
 
     public function delete(User $user, PermissionLetter $letter): bool

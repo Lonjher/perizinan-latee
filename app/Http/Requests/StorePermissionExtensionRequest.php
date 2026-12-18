@@ -35,6 +35,20 @@ class StorePermissionExtensionRequest extends FormRequest
             $this->merge($merge);
         }
     }
+    private function resolvePermission(): ?SantriPermission
+    {
+        $permission = $this->route('permission');
+
+        if ($permission instanceof SantriPermission) {
+            return $permission;
+        }
+
+        if (is_scalar($permission)) {
+            return SantriPermission::query()->find($permission);
+        }
+
+        return null;
+    }
 
     public function authorize(): bool
     {
@@ -43,12 +57,10 @@ class StorePermissionExtensionRequest extends FormRequest
             return false;
         }
 
-        $routePermission = $this->route('permission');
-        $permission = $routePermission instanceof SantriPermission
-            ? $routePermission
-            : (is_scalar($routePermission)
-                ? SantriPermission::query()->find($routePermission)
-                : null);
+        $permission = $this->resolvePermission();
+        if (! $permission instanceof SantriPermission) {
+            return false;
+        }
 
         return $user->can('create', [PermissionExtension::class, $permission]);
     }
@@ -59,7 +71,7 @@ class StorePermissionExtensionRequest extends FormRequest
     public function rules(): array
     {
         /** @var SantriPermission|null $permission */
-        $permission = $this->route('permission');
+        $permission = $this->resolvePermission();
         $currentDeadline = $permission instanceof SantriPermission
             ? ($permission->effective_end_date ?? $permission->last_date)
             : null;

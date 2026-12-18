@@ -7,7 +7,6 @@ use App\Enums\ViolationType;
 use App\Models\SantriPermission;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
-use Spatie\Enum\Laravel\Http\Requests\TransformsEnums;
 use Spatie\Enum\Laravel\Rules\EnumRule;
 
 class FinishSantriPermissionRequest extends FormRequest

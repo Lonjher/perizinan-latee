@@ -35,7 +35,7 @@ class EvaluateSantriPermissionsDueCommandTest extends TestCase
 
         /** @var PendingCommand $command */
         $command = $this->artisan('permissions:evaluate-due --dry-run');
-        $command->assertExitCode(0);
+        $command->assertExitCode(0)->run();
 
         $this->assertFalse((bool) $overduePermission->fresh()?->is_due);
         $this->assertDatabaseCount('santri_violations', 0);
@@ -62,14 +62,14 @@ class EvaluateSantriPermissionsDueCommandTest extends TestCase
         PermissionExtension::factory()->create([
             'santri_permission_id' => $overduePermission->id,
             'last_previous_permission_date' => '2026-12-15',
-            'last_new_permission_date' => '2026-12-14',
+            'last_new_permission_date' => '2026-12-17',
             'is_due' => false,
             'renewal_cycle' => 1,
         ]);
 
         /** @var PendingCommand $command */
         $command = $this->artisan('permissions:evaluate-due');
-        $command->assertExitCode(0);
+        $command->assertExitCode(0)->run();
 
         $this->assertTrue((bool) $overduePermission->fresh()?->is_due);
         $this->assertFalse((bool) $onTimePermission->fresh()?->is_due);

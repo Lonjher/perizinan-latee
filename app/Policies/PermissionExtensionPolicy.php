@@ -24,8 +24,10 @@ class PermissionExtensionPolicy
             return false;
         }
 
-        if ($permission !== null && $permission->actual_finished_date !== null) {
-            return false;
+        if ($permission !== null) {
+            if ($permission->actual_finished_date !== null || $permission->regulation_status->isTerminal()) {
+                return false;
+            }
         }
 
         if ($user->hasAnyRole(['kamtib', 'bk'])) {

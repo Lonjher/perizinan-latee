@@ -7,7 +7,6 @@ use App\Enums\ViolationType;
 use App\Models\PermissionExtension;
 use App\Models\SantriPermission;
 use App\Models\SantriViolation;
-use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
@@ -52,7 +51,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
                 $violationsUpserted
             );
         } catch (Throwable $exception) {
-            $this->components->error('Evaluasi jatuh tempo gagal: '.$exception->getMessage());
+            $this->components->error('Evaluasi jatuh tempo gagal: ' . $exception->getMessage());
 
             return self::FAILURE;
         }
@@ -72,11 +71,11 @@ class EvaluateSantriPermissionsDueCommand extends Command
     private function resolveReferenceDate(): ?CarbonInterface
     {
         $option = $this->option('date');
-        if (! is_string($option) || $option === '') {
+        if (!is_string($option) || $option === '') {
             return CarbonImmutable::now()->startOfDay();
         }
 
-        $parsed = Carbon::createFromFormat('Y-m-d', $option);
+        $parsed = CarbonImmutable::createFromFormat('Y-m-d', $option);
         if ($parsed === null || $parsed->format('Y-m-d') !== $option) {
             $this->components->error('Format --date harus Y-m-d, contoh: 2026-12-18.');
 
@@ -86,6 +85,17 @@ class EvaluateSantriPermissionsDueCommand extends Command
         return $parsed->startOfDay();
     }
 
+    /**
+     * @return array<int, string>
+     */
+    private function terminalStatuses(): array
+    {
+        return [
+            (string) RegulationStatus::DITOLAK()->value,
+            (string) RegulationStatus::KADALUARSA()->value,
+        ];
+    }
+
     private function evaluatePermissions(
         CarbonInterface $referenceDate,
         string $cutoffDateString,
@@ -93,9 +103,11 @@ class EvaluateSantriPermissionsDueCommand extends Command
         int &$violationsUpserted
     ): int {
         $updatedCount = 0;
+        $terminalStatuses = $this->terminalStatuses();
 
         SantriPermission::query()
             ->whereNull('actual_finished_date')
+            ->whereNotIn('regulation_status', $terminalStatuses)
             ->where(function ($query) use ($cutoffDateString): void {
                 $query->where(function ($sub) use ($cutoffDateString): void {
                     $sub->whereNotNull('effective_end_date')
@@ -107,12 +119,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
                 });
             })
             ->orderBy('id')
-            ->chunkById(200, function (Collection $permissions) use (
-                $referenceDate,
-                $dryRun,
-                &$updatedCount,
-                &$violationsUpserted
-            ): void {
+            ->chunkById(200, function (Collection $permissions) use ($referenceDate, $dryRun, &$updatedCount, &$violationsUpserted): void {
                 foreach ($permissions as $permission) {
                     /** @var SantriPermission $permission */
                     $deadline = $permission->effective_end_date ?? $permission->last_date;
@@ -123,11 +130,9 @@ class EvaluateSantriPermissionsDueCommand extends Command
                     $deadlineDay = $deadline->copy()->startOfDay();
                     $dayCount = max(1, (int) $deadlineDay->diffInDays($referenceDate, false));
 
-                    $violationType = $permission->regulation_status->equals(
-                        RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()
-                    )
-                        ? ViolationType::LAMBAT_VERIFIKASI()
-                        : ViolationType::LAMBAT_KEMBALI();
+                    $violationType = $permission->is_home
+                        ? ViolationType::LAMBAT_KEMBALI()
+                        : ViolationType::LAMBAT_VERIFIKASI();
 
                     if ($dryRun) {
                         $updatedCount++;
@@ -136,13 +141,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
                         continue;
                     }
 
-                    DB::transaction(function () use (
-                        $permission,
-                        $violationType,
-                        $dayCount,
-                        &$updatedCount,
-                        &$violationsUpserted
-                    ): void {
+                    DB::transaction(function () use ($permission, $violationType, $dayCount, &$updatedCount, &$violationsUpserted): void {
                         $permission->update([
                             'is_due' => true,
                         ]);
@@ -170,23 +169,30 @@ class EvaluateSantriPermissionsDueCommand extends Command
         int &$violationsUpserted
     ): int {
         $updatedCount = 0;
+        $terminalStatuses = $this->terminalStatuses();
 
         PermissionExtension::query()
             ->with('permission')
             ->whereDate('last_new_permission_date', '<', $cutoffDateString)
-            ->whereHas('permission', function ($query): void {
-                $query->whereNull('actual_finished_date');
+            ->whereHas('permission', function ($query) use ($terminalStatuses): void {
+                $query->whereNull('actual_finished_date')
+                    ->whereNotIn('regulation_status', $terminalStatuses);
             })
+            ->whereRaw('permission_extensions.renewal_cycle = (
+                SELECT MAX(pe2.renewal_cycle)
+                FROM permission_extensions pe2
+                WHERE pe2.santri_permission_id = permission_extensions.santri_permission_id
+                  AND pe2.deleted_at IS NULL
+            )')
             ->orderBy('id')
-            ->chunkById(200, function (Collection $extensions) use (
-                $referenceDate,
-                $dryRun,
-                &$updatedCount,
-                &$violationsUpserted
-            ): void {
+            ->chunkById(200, function (Collection $extensions) use ($referenceDate, $dryRun, &$updatedCount, &$violationsUpserted): void {
                 foreach ($extensions as $extension) {
                     /** @var PermissionExtension $extension */
                     $permission = $extension->permission;
+                    if (!$permission instanceof SantriPermission) {
+                        continue;
+                    }
+
                     $deadline = $extension->last_new_permission_date->copy()->startOfDay();
                     $dayCount = max(1, (int) $deadline->diffInDays($referenceDate, false));
 
@@ -197,13 +203,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
                         continue;
                     }
 
-                    DB::transaction(function () use (
-                        $extension,
-                        $permission,
-                        $dayCount,
-                        &$updatedCount,
-                        &$violationsUpserted
-                    ): void {
+                    DB::transaction(function () use ($extension, $permission, $dayCount, &$updatedCount, &$violationsUpserted): void {
                         $extension->update([
                             'is_due' => true,
                         ]);
@@ -239,8 +239,8 @@ class EvaluateSantriPermissionsDueCommand extends Command
             ->where('violation_type', $violationType->value)
             ->when(
                 $permissionExtensionId !== null,
-                fn ($query) => $query->where('permission_extension_id', $permissionExtensionId),
-                fn ($query) => $query->whereNull('permission_extension_id')
+                fn($query) => $query->where('permission_extension_id', $permissionExtensionId),
+                fn($query) => $query->whereNull('permission_extension_id')
             )
             ->first();
 

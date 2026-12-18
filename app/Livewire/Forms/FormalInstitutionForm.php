@@ -50,10 +50,11 @@ class FormalInstitutionForm extends Form
 
     public function save(): FormalInstitution
     {
+        $this->slug = filled($this->slug)
+            ? Str::slug($this->slug)
+            : Str::slug($this->name);
+
         $validated = $this->validate();
-        $validated['slug'] = filled($validated['slug'] ?? null)
-            ? Str::slug($validated['slug'])
-            : Str::slug($validated['name']);
 
         $record = $this->institution
             ? tap($this->institution)->update($validated)->fresh()
