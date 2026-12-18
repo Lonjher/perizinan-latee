@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use Carbon\Carbon;
+use Database\Factories\FormalInstitutionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -21,7 +23,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 #[Fillable(['name', 'slug', 'description', 'logo'])]
 class FormalInstitution extends Model
 {
-    use SoftDeletes;
+    /** @use HasFactory<FormalInstitutionFactory> */
+    use SoftDeletes, HasFactory;
 
     /**
      * @return HasMany<FormalInstitutionClass, $this>

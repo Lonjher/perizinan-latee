@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Enums\RegulationStatus;
+use App\Models\SantriPermission;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Spatie\Enum\Laravel\Enum;
@@ -25,7 +26,12 @@ class StoreSantriPermissionRequest extends FormRequest
 
     public function authorize(): bool
     {
-        return true;
+        $user = $this->user();
+        if ($user === null) {
+            return false;
+        }
+
+        return $user->can('create', SantriPermission::class);
     }
 
     protected function prepareForValidation(): void

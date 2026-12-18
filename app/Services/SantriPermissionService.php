@@ -67,7 +67,7 @@ class SantriPermissionService
                 $permission->anamnesias()->sync($syncData);
             }
 
-            return $permission->fresh(['anamnesias', 'serviceType', 'permissionType']);
+            return $permission->fresh(['anamnesias', 'serviceType', 'permissionType']) ?? $permission;
         });
     }
 
@@ -179,7 +179,7 @@ class SantriPermissionService
                 }
             }
 
-            return $lockedPermission->fresh(['violations']);
+            return $lockedPermission->fresh(['violations']) ?? $permission;
         });
     }
 

@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use Carbon\Carbon;
+use Database\Factories\SantriFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -36,10 +38,14 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'parent_name',
     'parent_phone_number',
     'status',
-])]
+])] 
+/**
+ * @use HasFactory<SantriFactory>
+ */
 class Santri extends Model
 {
-    use SoftDeletes;
+    /** @use HasFactory<SantriFactory> */
+    use SoftDeletes, HasFactory;
 
     protected function casts(): array
     {

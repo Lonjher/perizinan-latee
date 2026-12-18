@@ -27,7 +27,18 @@ class FinishSantriPermissionRequest extends FormRequest
 
     public function authorize(): bool
     {
-        return true;
+        $user = $this->user();
+        if ($user === null) {
+            return false;
+        }
+
+        /** @var SantriPermission|null $permission */
+        $permission = $this->route('permission');
+        if (! $permission instanceof SantriPermission) {
+            return false;
+        }
+
+        return $user->can('finish', $permission);
     }
 
     /**

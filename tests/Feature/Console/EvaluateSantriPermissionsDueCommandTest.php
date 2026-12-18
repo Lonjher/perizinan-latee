@@ -1,0 +1,93 @@
+<?php
+
+namespace Tests\Feature\Console;
+
+use App\Enums\RegulationStatus;
+use App\Models\PermissionExtension;
+use App\Models\SantriPermission;
+use App\Models\SantriViolation;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\PendingCommand;
+use Tests\TestCase;
+
+class EvaluateSantriPermissionsDueCommandTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+
+        parent::tearDown();
+    }
+
+    public function test_dry_run_does_not_mutate_due_flags_or_violations(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-18');
+
+        $overduePermission = SantriPermission::factory()->create([
+            'effective_end_date' => '2026-12-15',
+            'regulation_status' => RegulationStatus::AKTIF(),
+            'is_due' => false,
+            'actual_finished_date' => null,
+        ]);
+
+        /** @var PendingCommand $command */
+        $command = $this->artisan('permissions:evaluate-due --dry-run');
+        $command->assertExitCode(0);
+
+        $this->assertFalse((bool) $overduePermission->fresh()?->is_due);
+        $this->assertDatabaseCount('santri_violations', 0);
+    }
+
+    public function test_command_marks_overdue_permissions_and_upserts_violations_idempotently(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-18');
+
+        $overduePermission = SantriPermission::factory()->create([
+            'effective_end_date' => '2026-12-15',
+            'regulation_status' => RegulationStatus::AKTIF(),
+            'is_due' => false,
+            'actual_finished_date' => null,
+        ]);
+
+        $onTimePermission = SantriPermission::factory()->create([
+            'effective_end_date' => '2026-12-22',
+            'regulation_status' => RegulationStatus::AKTIF(),
+            'is_due' => false,
+            'actual_finished_date' => null,
+        ]);
+
+        PermissionExtension::factory()->create([
+            'santri_permission_id' => $overduePermission->id,
+            'last_previous_permission_date' => '2026-12-15',
+            'last_new_permission_date' => '2026-12-14',
+            'is_due' => false,
+            'renewal_cycle' => 1,
+        ]);
+
+        /** @var PendingCommand $command */
+        $command = $this->artisan('permissions:evaluate-due');
+        $command->assertExitCode(0);
+
+        $this->assertTrue((bool) $overduePermission->fresh()?->is_due);
+        $this->assertFalse((bool) $onTimePermission->fresh()?->is_due);
+
+        $firstCount = SantriViolation::query()
+            ->where('santri_permission_id', $overduePermission->id)
+            ->count();
+
+        $this->assertGreaterThanOrEqual(1, $firstCount);
+
+        // Jalankan ulang di tanggal yang sama: tidak boleh menggandakan pelanggaran
+        $this->artisan('permissions:evaluate-due')
+            ->assertExitCode(0);
+
+        $secondCount = SantriViolation::query()
+            ->where('santri_permission_id', $overduePermission->id)
+            ->count();
+
+        $this->assertSame($firstCount, $secondCount);
+    }
+}

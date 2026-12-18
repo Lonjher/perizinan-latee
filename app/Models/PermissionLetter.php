@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use Carbon\Carbon;
+use Database\Factories\PermissionLetterFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -32,7 +34,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ])]
 class PermissionLetter extends Model
 {
-    use SoftDeletes;
+    /** @use HasFactory<PermissionLetterFactory> */
+    use SoftDeletes, HasFactory;
 
     protected function casts(): array
     {

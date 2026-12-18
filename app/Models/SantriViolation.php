@@ -4,7 +4,9 @@ namespace App\Models;
 
 use App\Enums\ViolationType;
 use Carbon\Carbon;
+use Database\Factories\SantriViolationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -37,7 +39,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ])]
 class SantriViolation extends Model
 {
-    use SoftDeletes;
+    /** @use HasFactory<SantriViolationFactory> */
+    use SoftDeletes, HasFactory;
 
     protected function casts(): array
     {

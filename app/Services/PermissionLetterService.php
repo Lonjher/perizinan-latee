@@ -50,7 +50,7 @@ class PermissionLetterService
                 'last_printed_at' => now(),
             ]);
 
-            return $lockedLetter->fresh();
+            return $lockedLetter->fresh() ?? $lockedLetter;
         });
     }
 

@@ -14,8 +14,8 @@ return new class extends Migration
         Schema::create('santri_permissions', function (Blueprint $table) {
             $table->id();
             $table->foreignId('santri_id')->constrained('santris')->onDelete('cascade');
-            $table->boolean('is_sick');
-            $table->boolean('is_home');
+            $table->boolean('is_sick')->nullable();
+            $table->boolean('is_home')->nullable();
             $table->foreignId('service_type_id')->nullable()->constrained('service_types')->nullOnDelete();
             $table->foreignId('santri_permission_type_id')->nullable()->constrained('santri_permission_types')->nullOnDelete();
             $table->string('note_necessity')->nullable(); // Berisi catatan tambahan dari DOK untuk KAMTIB dan BK atau keperluan dari KAMTIB jika santri izin
