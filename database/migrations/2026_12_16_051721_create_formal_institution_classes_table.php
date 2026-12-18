@@ -14,8 +14,9 @@ return new class extends Migration
         Schema::create('formal_institution_classes', function (Blueprint $table) {
             $table->id();
             $table->string('name');
-            $table->foreign('formal_institution_id')->references('id')->on('formal_institutions')->onDelete('cascade');
+            $table->foreignId('formal_institution_id')->constrained('formal_institutions')->cascadeOnDelete();
             $table->timestamps();
+            $table->softDeletes();
         });
     }
 
@@ -24,6 +25,9 @@ return new class extends Migration
      */
     public function down(): void
     {
+        Schema::table('formal_institution_classes', function (Blueprint $table) {
+            $table->dropSoftDeletes();
+        });
         Schema::dropIfExists('formal_institution_classes');
     }
 };

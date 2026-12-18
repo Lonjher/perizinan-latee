@@ -26,6 +26,7 @@ return new class extends Migration
             $table->boolean('is_due')->default(false); // TRUE jika sudah melebihi last_new_permission_date dan belum ada perpanjangan baru
             $table->unsignedInteger('renewal_cycle'); // Urutan perpanjangan (1, 2, 3, ...) untuk satu perizinan
             $table->timestamps();
+            $table->softDeletes();
 
             $table->unique(['santri_permission_id', 'renewal_cycle']);
             $table->index(['is_due', 'last_new_permission_date']);
@@ -37,6 +38,9 @@ return new class extends Migration
      */
     public function down(): void
     {
+        Schema::table('permission_extensions', function (Blueprint $table) {
+            $table->dropSoftDeletes();
+        });
         Schema::dropIfExists('permission_extensions');
     }
 };

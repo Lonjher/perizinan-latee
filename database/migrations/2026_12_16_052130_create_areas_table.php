@@ -16,6 +16,7 @@ return new class extends Migration
             $table->string('name');
             $table->integer('room_count');
             $table->timestamps();
+            $table->softDeletes();
         });
     }
 
@@ -24,6 +25,9 @@ return new class extends Migration
      */
     public function down(): void
     {
+        Schema::table('areas', function (Blueprint $table) {
+            $table->dropSoftDeletes();
+        });
         Schema::dropIfExists('areas');
     }
 };

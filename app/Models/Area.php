@@ -5,6 +5,8 @@ namespace App\Models;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
  * @property int $id
@@ -12,10 +14,25 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $room_count
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
+ * @property Carbon|null $deleted_at
  */
-
 #[Fillable(['name', 'room_count'])]
 class Area extends Model
 {
-    //
+    use SoftDeletes;
+
+    protected function casts(): array
+    {
+        return [
+            'room_count' => 'integer',
+        ];
+    }
+
+    /**
+     * @return HasMany<Santri, $this>
+     */
+    public function santris(): HasMany
+    {
+        return $this->hasMany(Santri::class);
+    }
 }

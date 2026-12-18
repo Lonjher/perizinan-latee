@@ -16,8 +16,8 @@ return new class extends Migration
             $table->foreignId('santri_id')->constrained('santris')->onDelete('cascade');
             $table->boolean('is_sick');
             $table->boolean('is_home');
-            // anamnesia: still waiting for BKT decision whether to include more than one anamnesia or not => NULLABLE
-            // santri permission type: untuk perizinan dari KAMTIB (Izin Tidak Pulang dan Izin Pulang) => NULLABLE
+            $table->foreignId('service_type_id')->nullable()->constrained('service_types')->nullOnDelete();
+            $table->foreignId('santri_permission_type_id')->nullable()->constrained('santri_permission_types')->nullOnDelete();
             $table->string('note_necessity')->nullable(); // Berisi catatan tambahan dari DOK untuk KAMTIB dan BK atau keperluan dari KAMTIB jika santri izin
             $table->date('start_date');
             $table->date('last_date')->nullable(); // Batas akhir awal saat perizinan dibuat
@@ -32,6 +32,7 @@ return new class extends Migration
             $table->string('rejection_excuse')->nullable(); // Alasan Penolakan Perizinan
             $table->date('actual_finished_date')->nullable(); // Tanggal selesainya perizinan (kembali ke pondok / sehat / acara selesai)
             $table->timestamps();
+            $table->softDeletes();
 
             $table->index(['is_due', 'permission_status']);
             $table->index(['is_due', 'effective_end_date']);
@@ -44,6 +45,9 @@ return new class extends Migration
      */
     public function down(): void
     {
+        Schema::table('santri_permissions', function (Blueprint $table) {
+            $table->dropSoftDeletes();
+        });
         Schema::dropIfExists('santri_permissions');
     }
 };

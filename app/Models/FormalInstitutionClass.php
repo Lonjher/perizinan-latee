@@ -5,6 +5,9 @@ namespace App\Models;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 /**
  * @property int $id
@@ -12,10 +15,26 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $formal_institution_id
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
+ * @property Carbon|null $deleted_at
  */
-
 #[Fillable(['name', 'formal_institution_id'])]
 class FormalInstitutionClass extends Model
 {
-    //
+    use SoftDeletes;
+
+    /**
+     * @return BelongsTo<FormalInstitution, $this>
+     */
+    public function formalInstitution(): BelongsTo
+    {
+        return $this->belongsTo(FormalInstitution::class);
+    }
+
+    /**
+     * @return HasMany<Santri, $this>
+     */
+    public function santris(): HasMany
+    {
+        return $this->hasMany(Santri::class);
+    }
 }

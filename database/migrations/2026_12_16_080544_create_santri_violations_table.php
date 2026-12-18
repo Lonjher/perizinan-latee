@@ -33,6 +33,7 @@ return new class extends Migration
             $table->boolean('is_verified')->default(false);
             $table->dateTime('verified_at')->nullable();
             $table->timestamps();
+            $table->softDeletes();
 
             $table->index(['santri_id', 'violation_type']);
             $table->index(['is_verified', 'created_at']);
@@ -44,6 +45,9 @@ return new class extends Migration
      */
     public function down(): void
     {
+        Schema::table('santri_violations', function (Blueprint $table) {
+            $table->dropSoftDeletes();
+        });
         Schema::dropIfExists('santri_violations');
     }
 };
