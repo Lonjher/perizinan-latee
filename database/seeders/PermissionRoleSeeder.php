@@ -47,10 +47,12 @@ class PermissionRoleSeeder extends Seeder
             Permission::findOrCreate($name, $guard);
         }
 
+        $admin = Role::findOrCreate('admin', $guard);
         $dok = Role::findOrCreate('dok', $guard);
         $kamtib = Role::findOrCreate('kamtib', $guard);
         $bk = Role::findOrCreate('bk', $guard);
 
+        $admin->syncPermissions($permissions);
         $dok->syncPermissions([
             'permissions.view',
             'permissions.create',

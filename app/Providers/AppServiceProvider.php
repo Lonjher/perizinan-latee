@@ -6,6 +6,7 @@ use App\Models\PermissionExtension;
 use App\Models\PermissionLetter;
 use App\Models\SantriPermission;
 use App\Models\SantriViolation;
+use App\Models\User;
 use App\Policies\PermissionExtensionPolicy;
 use App\Policies\PermissionLetterPolicy;
 use App\Policies\SantriPermissionPolicy;
@@ -33,6 +34,10 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+        
+        Gate::before(
+            fn (User $user, string $ability): ?bool => $user->hasRole('admin') ? true : null
+        );
         
         Gate::policy(SantriPermission::class, SantriPermissionPolicy::class);
         Gate::policy(PermissionExtension::class, PermissionExtensionPolicy::class);

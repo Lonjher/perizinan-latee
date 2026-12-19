@@ -2,8 +2,6 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=Manrope:wght@400..800&display=swap');
 
 @import 'tailwindcss';
-@plugin "daisyui";
-@plugin "@tailwindcss/typography";
 @import '../../vendor/livewire/flux/dist/flux.css';
 
 @source '../views';
