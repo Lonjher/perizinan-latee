@@ -2,10 +2,52 @@
 
 use Illuminate\Support\Facades\Route;
 
-Route::view('/', 'welcome')->name('home');
-
+Route::view('/', 'welcome')->name('home');    
+    
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::view('dashboard', 'dashboard')->name('dashboard');
+    // Data Master (urutan FK)
+    Route::prefix('master')->name('master.')->group(function () {
+        Route::livewire('/formal-institutions', 'pages::master.formal-institutions.index')
+            ->name('formal-institutions.index');
+        Route::middleware('role:admin|kamtib')->group(function () {
+            Route::livewire('/classes', 'pages::master.classes.index')
+                ->name('classes.index');
+            Route::livewire('/areas', 'pages::master.areas.index')
+                ->name('areas.index');
+            Route::livewire('/santris', 'pages::master.santris.index')
+                ->name('santris.index');
+            Route::livewire('/permission-types', 'pages::master.permission-types.index')
+                ->name('permission-types.index');
+        });
+
+        Route::middleware('role:admin|kamtib|dok')->group(function () {
+            Route::livewire('/service-types', 'pages::master.service-types.index')
+                ->name('service-types.index');
+            Route::livewire('/anamnesias', 'pages::master.anamnesias.index')
+                ->name('anamnesias.index');
+        });
+    });
+
+    // Perizinan
+    Route::livewire('/permissions', 'pages::permissions.index')
+        ->middleware('can:permissions.view')
+        ->name('permissions.index');
+    Route::livewire('/permission-extensions', 'pages::permission-extensions.index')
+        ->middleware('can:permission-extensions.view')
+        ->name('permission-extensions.index');
+    Route::livewire('/permission-letters', 'pages::permission-letters.index')
+        ->middleware('can:permission-letters.view')
+        ->name('permission-letters.index');
+    Route::livewire('/violations', 'pages::violations.index')
+        ->middleware('can:violations.view')
+        ->name('violations.index');
+
+    // Administrasi
+    Route::prefix('admin')->name('admin.')->middleware('role:admin')->group(function () {
+        Route::livewire('/users', 'pages::admin.users.index')->name('users.index');
+        Route::livewire('/roles', 'pages::admin.roles.index')->name('roles.index');
+    });
 });
 
 require __DIR__.'/settings.php';

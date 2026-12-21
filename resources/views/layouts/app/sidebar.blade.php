@@ -32,15 +32,15 @@
                     <div class="flex flex-col min-w-0">
                         <span class="text-sm font-bold text-slate-900 dark:text-white truncate">Annuqayah Latee</span>
                         <span class="text-[9px] uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400 truncate">
-                            Sistem Informasi
+                            Perizinan Santri
                         </span>
                     </div>
                 </a>
-                {{-- Collapse button — tampil di desktop & mobile --}}
                 <flux:sidebar.collapse />
             </flux:sidebar.header>
 
             <flux:sidebar.nav>
+                {{-- Platform --}}
                 <flux:sidebar.group :heading="__('Platform')" class="grid">
                     <flux:sidebar.item icon="home" :href="route('dashboard')"
                         :current="request()->routeIs('dashboard')" wire:navigate>
@@ -48,45 +48,91 @@
                     </flux:sidebar.item>
                 </flux:sidebar.group>
 
+                {{-- Perizinan --}}
+                @canany(['permissions.view', 'permission-extensions.view', 'permission-letters.view', 'violations.view'])
+                    <flux:sidebar.group :heading="__('Perizinan')" class="grid mt-6">
+                        @can('permissions.view')
+                            <flux:sidebar.item icon="clipboard-document-list" href="#"
+                                :current="request()->is('permissions*')" wire:navigate>
+                                {{ __('Perizinan Santri') }}
+                            </flux:sidebar.item>
+                        @endcan
+
+                        @can('permission-extensions.view')
+                            <flux:sidebar.item icon="clock" href="#"
+                                :current="request()->is('permission-extensions*')" wire:navigate>
+                                {{ __('Perpanjangan Izin') }}
+                            </flux:sidebar.item>
+                        @endcan
+
+                        @can('permission-letters.view')
+                            <flux:sidebar.item icon="document-text" href="#"
+                                :current="request()->is('permission-letters*')" wire:navigate>
+                                {{ __('Surat Izin') }}
+                            </flux:sidebar.item>
+                        @endcan
+
+                        @can('violations.view')
+                            <flux:sidebar.item icon="exclamation-triangle" href="#"
+                                :current="request()->is('violations*')" wire:navigate>
+                                {{ __('Pelanggaran') }}
+                            </flux:sidebar.item>
+                        @endcan
+                    </flux:sidebar.group>
+                @endcanany
+
+                {{-- Data Master --}}
+                @hasanyrole('admin|kamtib|dok')
+                    <flux:sidebar.group :heading="__('Data Master')" class="grid mt-6">
+                        @hasanyrole('admin|kamtib')
+                            <flux:sidebar.item icon="building-library" href="{{ route('master.formal-institutions.index') }}"
+                                :current="request()->is('master/formal-institutions*')" wire:navigate>
+                                {{ __('Lembaga Formal') }}
+                            </flux:sidebar.item>
+                            <flux:sidebar.item icon="rectangle-group" href="#"
+                                :current="request()->is('master/classes*')" wire:navigate>
+                                {{ __('Kelas') }}
+                            </flux:sidebar.item>
+                            <flux:sidebar.item icon="building-office-2" href="#"
+                                :current="request()->is('master/areas*')" wire:navigate>
+                                {{ __('Asrama / Area') }}
+                            </flux:sidebar.item>
+                            <flux:sidebar.item icon="academic-cap" href="#"
+                                :current="request()->is('master/santris*')" wire:navigate>
+                                {{ __('Santri') }}
+                            </flux:sidebar.item>
+                            <flux:sidebar.item icon="tag" href="#"
+                                :current="request()->is('master/permission-types*')" wire:navigate>
+                                {{ __('Jenis Izin') }}
+                            </flux:sidebar.item>
+                        @endhasanyrole
+
+                        @hasanyrole('admin|kamtib|dok')
+                            <flux:sidebar.item icon="heart" href="#"
+                                :current="request()->is('master/service-types*')" wire:navigate>
+                                {{ __('Jenis Layanan') }}
+                            </flux:sidebar.item>
+                            <flux:sidebar.item icon="clipboard-document-check" href="#"
+                                :current="request()->is('master/anamnesias*')" wire:navigate>
+                                {{ __('Anamnesa') }}
+                            </flux:sidebar.item>
+                        @endhasanyrole
+                    </flux:sidebar.group>
+                @endhasanyrole
+
+                {{-- Administrasi --}}
                 @role('admin')
                     <flux:sidebar.group :heading="__('Administrasi')" class="grid mt-6">
-                        <flux:sidebar.item icon="key" href=""
-                            :current="request()->is('admin/manage-roles*')" wire:navigate>
-                            {{ __('Peran') }}
-                        </flux:sidebar.item>
-                        <flux:sidebar.item icon="users" href=""
-                            :current="request()->is('admin/manage-users*')" wire:navigate>
+                        <flux:sidebar.item icon="users" href="#"
+                            :current="request()->is('admin/users*')" wire:navigate>
                             {{ __('Pengguna') }}
                         </flux:sidebar.item>
-                        <flux:sidebar.item icon="document-text" href=""
-                            :current="request()->routeIs('admin.posts.*') || request()->routeIs('admin.manage-posts')"
-                            wire:navigate>
-                            {{ __('Santri') }}
+                        <flux:sidebar.item icon="key" href="#"
+                            :current="request()->is('admin/roles*')" wire:navigate>
+                            {{ __('Peran & Akses') }}
                         </flux:sidebar.item>
                     </flux:sidebar.group>
                 @endrole
-
-                <flux:sidebar.group :heading="__('Master')" class="grid mt-6">
-                    <flux:sidebar.item icon="chat-bubble-left-right" href="#"
-                        :current="request()->routeIs('quotes.*')" wire:navigate>
-                        {{ __('Lambaga') }}
-                    </flux:sidebar.item>
-                    <flux:sidebar.item icon="photo" href="#" :current="request()->routeIs('galleries.*')"
-                        wire:navigate>
-                        {{ __('Kamar') }}
-                    </flux:sidebar.item>
-                    <flux:sidebar.item icon="tag" href="#" :current="request()->routeIs('categories.*')"
-                        wire:navigate>
-                        {{ __('Kategori') }}
-                    </flux:sidebar.item>
-                </flux:sidebar.group>
-
-                <flux:sidebar.group :heading="__('Interaksi')" class="grid mt-6">
-                    <flux:sidebar.item icon="chat-bubble-bottom-center-text" href="#"
-                        :current="request()->routeIs('comments.*')" wire:navigate>
-                        {{ __('Komentar') }}
-                    </flux:sidebar.item>
-                </flux:sidebar.group>
             </flux:sidebar.nav>
 
             <flux:spacer />
@@ -141,42 +187,12 @@
                 </flux:dropdown>
             </flux:header>
 
-            {{-- MAIN CONTENT — overflow-hidden saat halaman editor (via JS) --}}
-            <main
-                class="bg-texture-grid bg-glow-corner flex-1 min-w-0 flex flex-col {{ request()->routeIs('admin.posts.*') ? 'overflow-hidden' : '' }}">
+            {{-- MAIN CONTENT --}}
+            <main class="bg-texture-grid bg-glow-corner flex-1 min-w-0 flex flex-col">
                 {{ $slot }}
             </main>
         </div>
     </div>
-
-    {{-- ═══════════════════════════════════════════════════════ --}}
-    {{-- SCRIPTS: Sidebar auto-collapse + overflow toggle --}}
-    {{-- ═══════════════════════════════════════════════════════ --}}
-    <script>
-        (function () {
-            function syncEditorMode() {
-                const isEditor = /^\/admin\/posts\/(create|[^\/]+\/edit)\/?$/.test(window.location.pathname);
-
-                // 1. Auto-collapse sidebar saat masuk editor
-                const sidebar = document.querySelector('[data-flux-sidebar]');
-                if (sidebar && isEditor) {
-                    const isCollapsed = sidebar.hasAttribute('data-flux-sidebar-collapsed-desktop');
-                    if (!isCollapsed) {
-                        window.dispatchEvent(new CustomEvent('flux-sidebar-toggle'));
-                    }
-                }
-
-                // 2. Toggle overflow-hidden pada main (fallback kalau wire:navigate tidak re-render layout)
-                const main = document.querySelector('main');
-                if (main) {
-                    main.classList.toggle('overflow-hidden', isEditor);
-                }
-            }
-
-            document.addEventListener('DOMContentLoaded', syncEditorMode);
-            document.addEventListener('livewire:navigated', syncEditorMode);
-        })();
-    </script>
 
     @persist('toast')
         <flux:toast.group>

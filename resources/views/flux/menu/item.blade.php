@@ -1,0 +1,77 @@
+@blaze(fold: true, unsafe: ['icon:trailing', 'icon:variant'])
+
+@php $iconTrailing ??= $attributes->pluck('icon:trailing'); @endphp
+@php $iconVariant ??= $attributes->pluck('icon:variant'); @endphp
+
+@props([
+    'iconTrailing' => null,
+    'iconVariant' => 'mini',
+    'variant' => 'default',
+    'suffix' => null,
+    'value' => null,
+    'icon' => null,
+    'kbd' => null,
+])
+
+@php
+if ($kbd) $suffix = $kbd;
+
+$iconClasses = Flux::classes()
+    ->add('me-2 shrink-0')
+    ->add($iconVariant === 'outline' ? 'size-4' : 'size-3.5')
+    ;
+
+$trailingIconClasses = Flux::classes()
+    ->add('ms-auto shrink-0 text-slate-400 [[data-flux-menu-item-icon]:hover_&]:text-current')
+    ->add($iconVariant === 'outline' ? 'size-4' : 'size-3.5')
+    ;
+
+$classes = Flux::classes()
+    ->add('flex items-center px-2.5 py-1.5 w-full focus:outline-hidden select-none cursor-pointer')
+    ->add('rounded-lg transition-colors duration-100')
+    ->add('text-start text-xs font-medium')
+    ->add('[&[disabled]]:opacity-50 [&[disabled]]:cursor-not-allowed')
+    ->add(match ($variant) {
+        'danger' => [
+            'text-rose-600 data-active:text-rose-700 data-active:bg-rose-50 dark:text-rose-400 dark:data-active:bg-rose-500/15 dark:data-active:text-rose-300',
+            '**:data-flux-menu-item-icon:text-rose-500 dark:**:data-flux-menu-item-icon:text-rose-400',
+        ],
+        'default' => [
+            'text-slate-700 data-active:bg-slate-100 data-active:text-slate-900 dark:text-zinc-200 dark:data-active:bg-zinc-800 dark:data-active:text-white',
+            '**:data-flux-menu-item-icon:text-slate-400 dark:**:data-flux-menu-item-icon:text-zinc-400 [&[data-active]_[data-flux-menu-item-icon]]:text-current',
+        ]
+    })
+    ;
+
+$suffixClasses = Flux::classes()
+    ->add('ms-auto text-[10px] text-slate-400 dark:text-zinc-500')
+    ;
+@endphp
+
+<flux:button-or-link-pure :attributes="$attributes->class($classes)" data-flux-menu-item :data-flux-menu-item-has-icon="!! $icon">
+    <?php if (is_string($icon) && $icon !== ''): ?>
+        <flux:icon :$icon :variant="$iconVariant" :class="$iconClasses" data-flux-menu-item-icon />
+    <?php elseif ($icon): ?>
+        {{ $icon }}
+    <?php else: ?>
+        <div class="w-5.5 hidden [[data-flux-menu]:has(>[data-flux-menu-item-has-icon])_&]:block"></div>
+    <?php endif; ?>
+
+    {{ $slot }}
+
+    <?php if (is_string($suffix) && $suffix !== ''): ?>
+        <div class="{{ $suffixClasses }}">
+            {{ $suffix }}
+        </div>
+    <?php elseif ($suffix): ?>
+        {{ $suffix }}
+    <?php endif; ?>
+
+    <?php if (is_string($iconTrailing) && $iconTrailing !== ''): ?>
+        <flux:icon :icon="$iconTrailing" :variant="$iconVariant" :class="$trailingIconClasses" data-flux-menu-item-icon />
+    <?php elseif ($iconTrailing): ?>
+        {{ $iconTrailing }}
+    <?php endif; ?>
+
+    {{ $submenu ?? '' }}
+</flux:button-or-link-pure>
