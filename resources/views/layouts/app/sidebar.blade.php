@@ -97,22 +97,22 @@
                                 :current="request()->is('master/areas*')" wire:navigate>
                                 {{ __('Asrama / Area') }}
                             </flux:sidebar.item>
-                            <flux:sidebar.item icon="academic-cap" href="#"
+                            <flux:sidebar.item icon="academic-cap" href="{{ route('master.santris.index') }}"
                                 :current="request()->is('master/santris*')" wire:navigate>
                                 {{ __('Santri') }}
                             </flux:sidebar.item>
-                            <flux:sidebar.item icon="tag" href="#"
+                            <flux:sidebar.item icon="tag" href="{{ route('master.permission-types.index') }}"
                                 :current="request()->is('master/permission-types*')" wire:navigate>
                                 {{ __('Jenis Izin') }}
                             </flux:sidebar.item>
                         @endhasanyrole
 
                         @hasanyrole('admin|kamtib|dok')
-                            <flux:sidebar.item icon="heart" href="#"
+                            <flux:sidebar.item icon="heart" href="{{ route('master.service-types.index') }}"
                                 :current="request()->is('master/service-types*')" wire:navigate>
                                 {{ __('Jenis Layanan') }}
                             </flux:sidebar.item>
-                            <flux:sidebar.item icon="clipboard-document-check" href="#"
+                            <flux:sidebar.item icon="clipboard-document-check" href="{{ route('master.anamnesias.index') }}"
                                 :current="request()->is('master/anamnesias*')" wire:navigate>
                                 {{ __('Anamnesa') }}
                             </flux:sidebar.item>
