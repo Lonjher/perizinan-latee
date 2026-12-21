@@ -89,11 +89,11 @@
                                 :current="request()->is('master/formal-institutions*')" wire:navigate>
                                 {{ __('Lembaga Formal') }}
                             </flux:sidebar.item>
-                            <flux:sidebar.item icon="rectangle-group" href="#"
+                            <flux:sidebar.item icon="rectangle-group" href="{{ route('master.classes.index') }}"
                                 :current="request()->is('master/classes*')" wire:navigate>
                                 {{ __('Kelas') }}
                             </flux:sidebar.item>
-                            <flux:sidebar.item icon="building-office-2" href="#"
+                            <flux:sidebar.item icon="building-office-2" href="{{ route('master.areas.index') }}"
                                 :current="request()->is('master/areas*')" wire:navigate>
                                 {{ __('Asrama / Area') }}
                             </flux:sidebar.item>

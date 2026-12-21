@@ -8,9 +8,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::view('dashboard', 'dashboard')->name('dashboard');
     // Data Master (urutan FK)
     Route::prefix('master')->name('master.')->group(function () {
-        Route::livewire('/formal-institutions', 'pages::master.formal-institutions.index')
-            ->name('formal-institutions.index');
         Route::middleware('role:admin|kamtib')->group(function () {
+            Route::livewire('/formal-institutions', 'pages::master.formal-institutions.index')
+                ->name('formal-institutions.index');
             Route::livewire('/classes', 'pages::master.classes.index')
                 ->name('classes.index');
             Route::livewire('/areas', 'pages::master.areas.index')
