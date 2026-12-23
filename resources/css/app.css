@@ -1,8 +1,8 @@
 /* Impor Google Fonts */
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=Manrope:wght@400..800&display=swap');
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=Manrope:wght@400..800&display=swap");
 
-@import 'tailwindcss';
-@import '../../vendor/livewire/flux/dist/flux.css';
+@import "tailwindcss";
+@import "../../vendor/livewire/flux/dist/flux.css";
 
 @source '../views';
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
@@ -15,8 +15,10 @@
     /* =========================================
        FONT SETUP
        ========================================= */
-    --font-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
-    --font-display: 'Manrope', ui-sans-serif, system-ui, sans-serif;
+    --font-sans:
+        "DM Sans", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
+        "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    --font-display: "Manrope", ui-sans-serif, system-ui, sans-serif;
 
     /* =========================================
        BASE COLORS (Zinc)
@@ -44,17 +46,17 @@
     /* =========================================
        BRAND COLORS — #2C3E50 (Dark Slate Blue)
        ========================================= */
-    --color-brand-50: #F1F4F8;
-    --color-brand-100: #DEE4EC;
-    --color-brand-200: #BCC9D8;
-    --color-brand-300: #9AAEC5;
-    --color-brand-400: #7893B2;
-    --color-brand-500: #56789E;
-    --color-brand-600: #2C3E50;
-    --color-brand-700: #22303E;
-    --color-brand-800: #18232D;
-    --color-brand-900: #0E151B;
-    --color-brand-950: #070B0E;
+    --color-brand-50: #f1f4f8;
+    --color-brand-100: #dee4ec;
+    --color-brand-200: #bcc9d8;
+    --color-brand-300: #9aaec5;
+    --color-brand-400: #7893b2;
+    --color-brand-500: #56789e;
+    --color-brand-600: #2c3e50;
+    --color-brand-700: #22303e;
+    --color-brand-800: #18232d;
+    --color-brand-900: #0e151b;
+    --color-brand-950: #070b0e;
 
     --animate-grid-wave-flow: grid-wave-flow 12s linear infinite;
     --animate-corner-glow: corner-glow 8s ease-in-out infinite alternate;
@@ -67,7 +69,6 @@
     --animate-float: float 6s ease-in-out infinite;
 
     @keyframes float {
-
         0%,
         100% {
             transform: translateY(0);
@@ -97,7 +98,6 @@
     --animate-gradient-x: gradient-x 5s ease infinite;
 
     @keyframes gradient-x {
-
         0%,
         100% {
             background-position: 0% 50%;
@@ -142,19 +142,24 @@
     @keyframes grid-wave-flow {
         from {
             background-position:
-                0 0, 0 0,
-                0 0, 0 0;
+                0 0,
+                0 0,
+                0 0,
+                0 0;
         }
 
         to {
             background-position:
-                40px 40px, 40px 40px,
-                -56px 56px, -56px 56px;
+                40px 40px,
+                40px 40px,
+                -56px 56px,
+                -56px 56px;
         }
     }
 
     /* 7. Glow Biru — dari kanan bawah mengalir ke kiri atas */
-    --animate-corner-glow-blue: corner-glow-blue 10s ease-in-out infinite alternate;
+    --animate-corner-glow-blue: corner-glow-blue 10s ease-in-out infinite
+        alternate;
 
     @keyframes corner-glow-blue {
         0% {
@@ -169,7 +174,8 @@
     }
 
     /* 8. Glow Hijau — dari kiri bawah mengalir ke kanan atas */
-    --animate-corner-glow-green: corner-glow-green 12s ease-in-out infinite alternate;
+    --animate-corner-glow-green: corner-glow-green 12s ease-in-out infinite
+        alternate;
 
     @keyframes corner-glow-green {
         0% {
@@ -199,7 +205,6 @@
    BASE LAYER
    ========================================= */
 @layer base {
-
     *,
     ::after,
     ::before,
@@ -263,7 +268,6 @@
    UTILITIES
    ========================================= */
 @layer utilities {
-
     /* =========================================
     GLOW CORNER — Dua pendaran diagonal:
     • Hijau (::before) — kiri bawah → kanan atas
@@ -289,9 +293,11 @@
         border-radius: 50%;
         filter: blur(80px);
         animation: var(--animate-corner-glow-green);
-        background: radial-gradient(circle at center,
-                color-mix(in oklab, var(--color-emerald-500), transparent 55%),
-                transparent 70%);
+        background: radial-gradient(
+            circle at center,
+            color-mix(in oklab, var(--color-emerald-500), transparent 55%),
+            transparent 70%
+        );
     }
 
     /* ── Biru: kanan bawah → kiri atas ── */
@@ -307,29 +313,34 @@
         border-radius: 50%;
         filter: blur(80px);
         animation: var(--animate-corner-glow-blue);
-        background: radial-gradient(circle at center,
-                color-mix(in oklab, var(--color-blue-500), transparent 55%),
-                transparent 70%);
+        background: radial-gradient(
+            circle at center,
+            color-mix(in oklab, var(--color-blue-500), transparent 55%),
+            transparent 70%
+        );
     }
 
     /* ── Dark mode: lebih terang & blur lebih lebar ── */
     .dark .bg-glow-corner::before {
-        background: radial-gradient(circle at center,
-                color-mix(in oklab, var(--color-emerald-400), transparent 45%),
-                transparent 70%);
+        background: radial-gradient(
+            circle at center,
+            color-mix(in oklab, var(--color-emerald-400), transparent 45%),
+            transparent 70%
+        );
         filter: blur(90px);
     }
 
     .dark .bg-glow-corner::after {
-        background: radial-gradient(circle at center,
-                color-mix(in oklab, var(--color-blue-400), transparent 45%),
-                transparent 70%);
+        background: radial-gradient(
+            circle at center,
+            color-mix(in oklab, var(--color-blue-400), transparent 45%),
+            transparent 70%
+        );
         filter: blur(90px);
     }
 
     /* ---------- Reduced Motion ---------- */
     @media (prefers-reduced-motion: reduce) {
-
         .animate-float,
         .animate-pulse-glow,
         .animate-gradient-x,
@@ -390,23 +401,53 @@
         background-image:
             /* Layer 1 — 40px, opacity penuh */
             linear-gradient(to right, rgba(0, 0, 0, 0.03) 1px, transparent 1px),
-            linear-gradient(to bottom, rgba(0, 0, 0, 0.03) 1px, transparent 1px),
+            linear-gradient(
+                to bottom,
+                rgba(0, 0, 0, 0.03) 1px,
+                transparent 1px
+            ),
             /* Layer 2 — 56px, opacity setengah (overlay halus) */
-            linear-gradient(to right, rgba(0, 0, 0, 0.015) 1px, transparent 1px),
-            linear-gradient(to bottom, rgba(0, 0, 0, 0.015) 1px, transparent 1px);
+                linear-gradient(
+                    to right,
+                    rgba(0, 0, 0, 0.015) 1px,
+                    transparent 1px
+                ),
+            linear-gradient(
+                to bottom,
+                rgba(0, 0, 0, 0.015) 1px,
+                transparent 1px
+            );
         background-size:
-            40px 40px, 40px 40px,
-            56px 56px, 56px 56px;
+            40px 40px,
+            40px 40px,
+            56px 56px,
+            56px 56px;
         animation: var(--animate-grid-wave-flow);
     }
 
     /* Dark mode */
     .dark .bg-texture-grid {
         background-image:
-            linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-            linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-            linear-gradient(to right, rgba(255, 255, 255, 0.015) 1px, transparent 1px),
-            linear-gradient(to bottom, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
+            linear-gradient(
+                to right,
+                rgba(255, 255, 255, 0.03) 1px,
+                transparent 1px
+            ),
+            linear-gradient(
+                to bottom,
+                rgba(255, 255, 255, 0.03) 1px,
+                transparent 1px
+            ),
+            linear-gradient(
+                to right,
+                rgba(255, 255, 255, 0.015) 1px,
+                transparent 1px
+            ),
+            linear-gradient(
+                to bottom,
+                rgba(255, 255, 255, 0.015) 1px,
+                transparent 1px
+            );
     }
 
     /* Grid statis (opsional) — untuk area kecil yang tidak perlu animasi */
@@ -419,8 +460,16 @@
 
     .dark .bg-texture-grid-static {
         background-image:
-            linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-            linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+            linear-gradient(
+                to right,
+                rgba(255, 255, 255, 0.03) 1px,
+                transparent 1px
+            ),
+            linear-gradient(
+                to bottom,
+                rgba(255, 255, 255, 0.03) 1px,
+                transparent 1px
+            );
     }
 
     /* =========================================
@@ -570,7 +619,8 @@
     /* ---------- Gambar ---------- */
     .prose img {
         border-radius: 1rem;
-        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1),
+        box-shadow:
+            0 10px 15px -3px rgba(0, 0, 0, 0.1),
             0 4px 6px -2px rgba(0, 0, 0, 0.05);
         border: 1px solid var(--color-slate-200);
         width: 100%;
@@ -581,7 +631,8 @@
 
     .dark .prose img {
         border-color: var(--color-slate-700);
-        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.4),
+        box-shadow:
+            0 10px 15px -3px rgba(0, 0, 0, 0.4),
             0 4px 6px -2px rgba(0, 0, 0, 0.3);
     }
 
@@ -620,7 +671,11 @@
     }
 
     .dark .prose blockquote {
-        background: color-mix(in oklab, var(--color-brand-900), transparent 70%);
+        background: color-mix(
+            in oklab,
+            var(--color-brand-900),
+            transparent 70%
+        );
         color: var(--color-slate-300);
     }
 
@@ -668,7 +723,11 @@
     }
 
     .dark .prose th {
-        background: color-mix(in oklab, var(--color-brand-900), transparent 60%);
+        background: color-mix(
+            in oklab,
+            var(--color-brand-900),
+            transparent 60%
+        );
         color: var(--color-brand-300);
         border-bottom-color: var(--color-brand-700);
     }
@@ -736,7 +795,6 @@ select:focus[data-flux-control] {
     @apply outline-hidden ring-2 ring-accent ring-offset-2 ring-offset-accent-foreground;
 }
 
-
 /* =========================================
    LOGIN PAGE — FORM & INTERACTION POLISH
    Mendukung komponen Flux pada login.blade.php
@@ -745,14 +803,21 @@ select:focus[data-flux-control] {
     /* Input Flux: bentuk lebih lembut dan fokus konsisten dengan brand */
     [data-flux-control] {
         border-radius: 0.875rem;
-        transition: border-color 200ms ease, box-shadow 200ms ease, background-color 200ms ease;
+        transition:
+            border-color 200ms ease,
+            box-shadow 200ms ease,
+            background-color 200ms ease;
     }
 
     input[data-flux-control]:focus,
     textarea[data-flux-control]:focus,
     select[data-flux-control]:focus {
         border-color: var(--color-brand-500);
-        --tw-ring-color: color-mix(in oklab, var(--color-brand-500), transparent 72%);
+        --tw-ring-color: color-mix(
+            in oklab,
+            var(--color-brand-500),
+            transparent 72%
+        );
         box-shadow: 0 0 0 3px var(--tw-ring-color);
         outline: none;
     }
@@ -797,4 +862,22 @@ select:focus[data-flux-control] {
         scroll-behavior: auto !important;
         transition-duration: 0.01ms !important;
     }
+}
+
+.header-user {
+    @apply flex items-center gap-2 rounded-full border-none cursor-pointer
+               bg-transparent text-[11px]
+               hover:bg-green-100 dark:hover:bg-stone-900
+               transition-colors duration-150;
+    padding: 5px;
+}
+
+.header-user-name {
+    @apply text-stone-800 dark:text-stone-200 font-medium leading-tight;
+    font-size: 10px;
+}
+
+.header-user-role {
+    @apply text-stone-400 dark:text-stone-500;
+    font-size: 8px;
 }

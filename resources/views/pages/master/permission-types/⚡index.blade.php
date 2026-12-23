@@ -9,7 +9,8 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithPagination;
 
-new #[Title('Jenis Izin')] class extends Component {
+new #[Title('Jenis Izin')]
+    class extends Component {
     use WithPagination;
 
     public string $search = '';
@@ -28,7 +29,8 @@ new #[Title('Jenis Izin')] class extends Component {
 
     public function delete(int $id): void
     {
-        $type = SantriPermissionType::query()->findOrFail($id);$type->delete();
+        $type = SantriPermissionType::query()->findOrFail($id);
+        $type->delete();
 
         Flux::toast(text: 'Jenis izin berhasil dihapus.', variant: 'success');
         unset($this->permissionTypes);
@@ -46,7 +48,7 @@ new #[Title('Jenis Izin')] class extends Component {
     {
         return SantriPermissionType::query()
             ->when($this->search !== '', function ($query): void {
-                $query->where('name', 'like', '\%' .$this->search . '%');
+                $query->where('name', 'like', '\%' . $this->search . '%');
             })
             ->orderBy('name')
             ->paginate(10);
@@ -132,19 +134,18 @@ new #[Title('Jenis Izin')] class extends Component {
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
-                    @forelse ($this->permissionTypes as$type)
+                    @forelse ($this->permissionTypes as $type)
                         <tr wire:key="ptype-{{ $type->id }}" class="group hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                             <td class="px-4 py-3 font-semibold text-slate-900 dark:text-white">
                                 {{ $type->name }}
                             </td>
                             <td class="px-2 sm:px-3 py-2 text-right">
                                 <flux:dropdown position="bottom" align="end">
-                                    <flux:button size="xs" variant="ghost" icon="ellipsis-horizontal"
-                                        class="!p-1 rounded-full text-slate-400
-                                            hover:bg-slate-100 hover:text-slate-600
-                                            dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-300
-                                            hover:scale-110 active:scale-95
-                                            opacity-70 group-hover:opacity-100 transition-all duration-150" />
+                                    <flux:button size="xs" variant="ghost" icon="ellipsis-horizontal" class="!p-1 rounded-full text-slate-400
+                                                hover:bg-slate-100 hover:text-slate-600
+                                                dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-300
+                                                hover:scale-110 active:scale-95
+                                                opacity-70 group-hover:opacity-100 transition-all duration-150" />
 
                                     <flux:menu>
                                         <flux:menu.item icon="pencil-square" x-data
@@ -152,8 +153,7 @@ new #[Title('Jenis Izin')] class extends Component {
                                             Ubah
                                         </flux:menu.item>
                                         <flux:menu.separator />
-                                        <flux:menu.item variant="danger" icon="trash"
-                                            wire:click="delete({{ $type->id }})"
+                                        <flux:menu.item variant="danger" icon="trash" wire:click="delete({{ $type->id }})"
                                             wire:confirm="Hapus jenis izin '{{ $type->name }}'?">
                                             Hapus
                                         </flux:menu.item>
