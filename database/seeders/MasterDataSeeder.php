@@ -15,22 +15,92 @@ class MasterDataSeeder extends Seeder
 {
     public function run(): void
     {
-        // 1. Lembaga Formal & Kelas
+        // =====================================================
+        // 1. LEMBAGA FORMAL & KELAS
+        // =====================================================
+
         $institutions = [
             [
-                'name' => 'SMP Islam',
-                'description' => 'Sekolah Menengah Pertama',
-                'classes' => ['VII A', 'VII B', 'VIII A', 'VIII B', 'IX A', 'IX B'],
+                'name' => 'MI 1 Annuqayah',
+                'description' => 'Madrasah Ibtidaiyah 1 Annuqayah',
+                'classes' => array_map('strval', range(1, 6)),
             ],
             [
-                'name' => 'SMA Islam',
-                'description' => 'Sekolah Menengah Atas',
-                'classes' => ['X IPA', 'X IPS', 'XI IPA', 'XI IPS', 'XII IPA', 'XII IPS'],
+                'name' => 'SPM Annuayah Latee',
+                'description' => 'Satuan Pendidikan Muadhalah Annuayah Latee',
+                'classes' => ['VII', 'VIII', 'IX'],
             ],
             [
-                'name' => 'MA',
-                'description' => 'Madrasah Aliyah',
-                'classes' => ['X Keagamaan', 'XI Keagamaan', 'XII Keagamaan'],
+                'name' => 'MTs 1 Annuqayah',
+                'description' => 'Madrasah Tsanawiyah 1 Annuqayah',
+                'classes' => array_merge(
+                    ...array_map(
+                        fn ($grade) => array_map(
+                            fn ($letter) => "$grade $letter",
+                            range('A', 'G')
+                        ),
+                        ['VII', 'VIII', 'IX']
+                    )
+                ),
+            ],
+            [
+                'name' => 'MTs 2 Annuqayah',
+                'description' => 'Madrasah Tsanawiyah 2 Annuqayah',
+                'classes' => ['VII', 'VIII', 'IX'],
+            ],
+            [
+                'name' => 'MA 1 Annuqayah',
+                'description' => 'Madrasah Aliyah 1 Annuqayah',
+                'classes' => array_merge(
+                    ...array_map(
+                        fn ($grade) => array_map(
+                            fn ($major) => "$grade $major",
+                            ['IPS 1', 'IPS 2', 'Bahasa', 'Agama', 'IPA']
+                        ),
+                        ['X', 'XI', 'XII']
+                    )
+                ),
+            ],
+            [
+                'name' => 'MA 2 Annuayah',
+                'description' => 'Madrasah Aliyah 2 Annuayah',
+                'classes' => ['X', 'XI', 'XII'],
+            ],
+            [
+                'name' => 'MAT Annuqayah',
+                'description' => 'MAT Annuqayah',
+                'classes' => array_merge(
+                    ...array_map(
+                        fn ($grade) => array_map(
+                            fn ($letter) => "$grade $letter",
+                            range('A', 'C')
+                        ),
+                        ['X', 'XI', 'XII']
+                    )
+                ),
+            ],
+            [
+                'name' => 'SMA Annuqayah',
+                'description' => 'Sekolah Menengah Atas Annuqayah',
+                'classes' => array_merge(
+                    ...array_map(
+                        fn ($grade) => array_map(
+                            fn ($letter) => "$grade $letter",
+                            range('A', 'E')
+                        ),
+                        ['X', 'XI', 'XII']
+                    )
+                ),
+            ],
+            [
+                'name' => 'SMK Annuqayah',
+                'description' => 'Sekolah Menengah Kejuruan Annuqayah',
+                'classes' => array_merge(
+                    ...array_map(
+                        fn ($grade) => ["$grade TKJ 1", "$grade TKJ 2"],
+                        ['X', 'XI', 'XII']
+                    )
+                ),
             ],
         ];
 
@@ -51,11 +121,22 @@ class MasterDataSeeder extends Seeder
             }
         }
 
-        // 2. Wilayah / Area Asrama
+
+        // =====================================================
+        // 2. WILAYAH / RAYON ASRAMA PPA. LATEE
+        // =====================================================
+
         $areas = [
-            ['name' => 'Asrama Utara', 'room_count' => 10],
-            ['name' => 'Asrama Selatan', 'room_count' => 10],
-            ['name' => 'Asrama Timur', 'room_count' => 8],
+            ['name' => 'Al-Bukhari', 'room_count' => 23],
+            ['name' => 'AL-Ghazali', 'room_count' => 2],
+            ['name' => "As-Syafi'ie", 'room_count' => 10],
+            ['name' => 'LSB', 'room_count' => 9],
+            ['name' => 'LSM', 'room_count' => 5],
+            ['name' => 'LTQ', 'room_count' => 2],
+            ['name' => 'EAL', 'room_count' => 1],
+            ['name' => 'Dalfis', 'room_count' => 8],
+            ['name' => 'KBS', 'room_count' => 9],
+            ['name' => 'SPM', 'room_count' => 2],
         ];
 
         foreach ($areas as $area) {
@@ -65,7 +146,11 @@ class MasterDataSeeder extends Seeder
             );
         }
 
-        // 3. Jenis Layanan Kesehatan (sesuai catatan migration service_types)
+
+        // =====================================================
+        // 3. JENIS LAYANAN KESEHATAN
+        // =====================================================
+
         $serviceTypes = [
             [
                 'name' => 'Rawat Inap',
@@ -96,7 +181,11 @@ class MasterDataSeeder extends Seeder
             );
         }
 
-        // 4. Anamnesa
+
+        // =====================================================
+        // 4. ANAMNESA
+        // =====================================================
+
         $anamnesias = [
             'Demam',
             'Batuk & Pilek',
@@ -109,10 +198,16 @@ class MasterDataSeeder extends Seeder
         ];
 
         foreach ($anamnesias as $name) {
-            Anamnesia::query()->firstOrCreate(['name' => $name]);
+            Anamnesia::query()->firstOrCreate([
+                'name' => $name,
+            ]);
         }
 
-        // 5. Jenis Izin Non-Sakit
+
+        // =====================================================
+        // 5. JENIS IZIN NON-SAKIT
+        // =====================================================
+
         $permissionTypes = [
             'Acara Keluarga',
             'Keperluan Sekolah / Lomba',
@@ -122,7 +217,9 @@ class MasterDataSeeder extends Seeder
         ];
 
         foreach ($permissionTypes as $name) {
-            SantriPermissionType::query()->firstOrCreate(['name' => $name]);
+            SantriPermissionType::query()->firstOrCreate([
+                'name' => $name,
+            ]);
         }
     }
 }

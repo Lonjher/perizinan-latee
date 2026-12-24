@@ -2,6 +2,7 @@
 
 use App\Models\Area;
 use App\Models\Santri;
+use App\Models\SantriImport;
 use Flux\Flux;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
@@ -36,6 +37,7 @@ new #[Title('Santri')] class extends Component {
     }
 
     #[On('santri-saved')]
+    #[On('santri-imported')]
     public function refreshList(): void
     {
         unset($this->santris);
@@ -85,6 +87,21 @@ new #[Title('Santri')] class extends Component {
             ->orderBy('name')
             ->paginate(10);
     }
+
+    #[On('santri-import-started')]
+    public function refreshActiveImport(): void
+    {
+        unset($this->activeImport);
+    }
+
+    #[Computed]
+    public function activeImport(): ?SantriImport
+    {
+        return SantriImport::query()
+            ->whereIn('status', ['pending', 'processing'])
+            ->latest()
+            ->first();
+    }
 };
 ?>
 
@@ -129,6 +146,30 @@ new #[Title('Santri')] class extends Component {
         </div>
     </header>
 
+    @if ($this->activeImport)
+        <div wire:poll.3s="refreshActiveImport"
+            class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-sky-200 bg-sky-50/80 px-4 py-3 text-xs text-sky-900 shadow-sm dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-200">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <svg class="animate-spin size-4 shrink-0 text-sky-600 dark:text-sky-400" viewBox="0 0 24 24" fill="none">
+                    <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" opacity=".25" />
+                    <path d="M4 12a8 8 0 018-8" stroke="currentColor" stroke-width="4" stroke-linecap="round" />
+                </svg>
+                <div class="min-w-0">
+                    <span class="font-semibold">Import santri sedang berjalan</span>
+                    <span class="text-sky-700/90 dark:text-sky-300/80">
+                        — {{ $this->activeImport->processed_rows }} / {{ $this->activeImport->total_rows }} baris ({{ $this->activeImport->progressPercent() }}%)
+                    </span>
+                </div>
+            </div>
+
+            <button type="button" x-data
+                x-on:click="$dispatch('open-import-progress', { importId: {{ $this->activeImport->id }} })"
+                class="shrink-0 px-3 py-1.5 rounded-full bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-medium transition cursor-pointer">
+                Lihat Progres
+            </button>
+        </div>
+    @endif
+
     {{-- Toolbar Pencarian & Filter --}}
     <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
@@ -162,7 +203,13 @@ new #[Title('Santri')] class extends Component {
             @endif
         </div>
 
-        <div class="shrink-0">
+        <div class="flex items-center gap-2 shrink-0">
+            <flux:button variant="outline" size="sm" icon="arrow-down-on-square" x-data
+                class="w-full sm:w-auto"
+                x-on:click="$dispatch('open-import-santri')">
+                Import
+            </flux:button>
+
             <flux:button variant="primary" size="sm" icon="plus" x-data
                 class="w-full sm:w-auto !bg-sky-600 hover:!bg-sky-700 dark:!bg-sky-500 dark:hover:!bg-sky-400 shadow-sm shadow-sky-500/20"
                 x-on:click="$dispatch('open-create-santri')">
@@ -269,4 +316,6 @@ new #[Title('Santri')] class extends Component {
     {{-- Modal Create & Edit Terpisah --}}
     <livewire:master.santris.create />
     <livewire:master.santris.edit />
+    <livewire:master.santris.import />
+    <livewire:master.santris.import-progress />
 </div>
