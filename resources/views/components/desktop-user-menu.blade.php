@@ -54,12 +54,19 @@
         <flux:menu.item :href="route('profile.edit')" icon="cog" wire:navigate>
             {{ __('Settings') }}
         </flux:menu.item>
+        
+        @if (app(\App\Services\ImpersonationService::class)->canUseSwitcher())
+            <flux:menu.item icon="arrows-right-left" x-data
+                x-on:click="$dispatch('open-switch-account')">
+                Switch Akun
+            </flux:menu.item>
+        @endif
 
         <flux:menu.separator />
 
         <form method="POST" action="{{ route('logout') }}" class="w-full">
             @csrf
-            <flux:menu.item as="button" type="submit" icon="arrow-right-start-on-rectangle"
+            <flux:menu.item as="button" type="submit" variant="danger" icon="arrow-right-start-on-rectangle"
                 class="w-full cursor-pointer" data-test="logout-button">
                 {{ __('Log out') }}
             </flux:menu.item>
