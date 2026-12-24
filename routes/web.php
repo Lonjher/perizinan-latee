@@ -5,7 +5,7 @@ use Illuminate\Support\Facades\Route;
 Route::view('/', 'welcome')->name('home');    
     
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::view('dashboard', 'dashboard')->name('dashboard');
+    Route::livewire('/dashboard', 'pages::dashboard')->name('dashboard');
     // Data Master (urutan FK)
     Route::prefix('master')->name('master.')->group(function () {
         Route::middleware('role:admin|kamtib')->group(function () {
