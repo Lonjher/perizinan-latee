@@ -10,7 +10,6 @@ use App\Models\SantriImport;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
@@ -495,66 +494,6 @@ class SantriImportService
         }
 
         return ['rows' => $rows, 'error' => null];
-    }
-
-    /**
-     * @param  array<int, array<string, mixed>>  $rows
-     * @return array{created: int, updated: int, skipped: int, failed: array<int, array{row: int, reason: string}>}
-     */
-    public function import(array $rows): array
-    {
-        $created = 0;
-        $updated = 0;
-        $skipped = 0;
-        $failed = [];
-
-        foreach ($rows as $item) {
-            if (empty($item['valid'])) {
-                $skipped++;
-                continue;
-            }
-
-            $data = $item['data'];
-
-            try {
-                DB::transaction(function () use ($data, &$created, &$updated): void {
-                    $existing = Santri::query()->where('nis', $data['nis'])->first();
-
-                    $payload = [
-                        'nis' => $data['nis'],
-                        'name' => $data['name'],
-                        'birth_place' => $data['birth_place'],
-                        'birth_date' => $data['birth_date'],
-                        'formal_institution_class_id' => $data['formal_institution_class_id'],
-                        'area_id' => $data['area_id'],
-                        'room_number' => $data['room_number'],
-                        'parent_name' => $data['parent_name'],
-                        'parent_phone_number' => $data['parent_phone_number'],
-                        'status' => $data['status'],
-                    ];
-
-                    if ($existing) {
-                        $existing->update($payload);
-                        $updated++;
-                    } else {
-                        Santri::query()->create($payload);
-                        $created++;
-                    }
-                });
-            } catch (\Throwable $e) {
-                $failed[] = [
-                    'row' => (int) ($item['row'] ?? 0),
-                    'reason' => $e->getMessage(),
-                ];
-            }
-        }
-
-        return [
-            'created' => $created,
-            'updated' => $updated,
-            'skipped' => $skipped,
-            'failed' => $failed,
-        ];
     }
 
     private function parseDate(mixed $value): ?string
