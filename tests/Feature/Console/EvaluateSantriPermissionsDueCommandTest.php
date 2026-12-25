@@ -90,4 +90,32 @@ class EvaluateSantriPermissionsDueCommandTest extends TestCase
 
         $this->assertSame($firstCount, $secondCount);
     }
+
+    public function test_command_activates_scheduled_permissions_when_start_date_arrives(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-18');
+
+        $dueToActivate = SantriPermission::factory()->create([
+            'start_date' => '2026-12-18',
+            'effective_end_date' => '2026-12-21',
+            'regulation_status' => RegulationStatus::DIJADWALKAN(),
+            'actual_finished_date' => null,
+        ]);
+
+        $futureScheduled = SantriPermission::factory()->create([
+            'start_date' => '2026-12-20',
+            'effective_end_date' => '2026-12-23',
+            'regulation_status' => RegulationStatus::DIJADWALKAN(),
+            'actual_finished_date' => null,
+        ]);
+
+        // Dry-run tidak boleh mengubah status
+        $this->artisan('permissions:evaluate-due --dry-run')->assertExitCode(0);
+        $this->assertTrue($dueToActivate->fresh()?->regulation_status->equals(RegulationStatus::DIJADWALKAN()));
+
+        // Jalankan sungguhan
+        $this->artisan('permissions:evaluate-due')->assertExitCode(0);
+        $this->assertTrue($dueToActivate->fresh()?->regulation_status->equals(RegulationStatus::AKTIF()));
+        $this->assertTrue($futureScheduled->fresh()?->regulation_status->equals(RegulationStatus::DIJADWALKAN()));
+    }
 }

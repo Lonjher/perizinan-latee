@@ -1,6 +1,5 @@
 <?php
 
-use App\Enums\RegulationStatus;
 use App\Livewire\Forms\FinishSantriPermissionForm;
 use App\Models\SantriPermission;
 use App\Services\SantriPermissionService;
@@ -116,15 +115,6 @@ new class extends Component {
         return $latestExt?->last_new_permission_date
             ?? $p->effective_end_date
             ?? $p->last_date;
-    }
-
-    #[Computed]
-    public function regulationStatuses(): array
-    {
-        return [
-            RegulationStatus::AKTIF()->value => RegulationStatus::AKTIF()->label,
-            RegulationStatus::SELESAI()->value => RegulationStatus::SELESAI()->label,
-        ];
     }
 };
 ?>

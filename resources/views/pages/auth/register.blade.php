@@ -9,9 +9,9 @@
             @csrf
             <!-- Name -->
             <flux:input
-                name="name"
+                name="full_name"
                 :label="__('Name')"
-                :value="old('name')"
+                :value="old('full_name')"
                 type="text"
                 required
                 autofocus
@@ -28,6 +28,17 @@
                 required
                 autocomplete="email"
                 placeholder="email@example.com"
+            />
+
+            <!-- Phone Number -->
+            <flux:input
+                name="phone_number"
+                :label="__('Phone number')"
+                :value="old('phone_number')"
+                type="text"
+                required
+                autocomplete="tel"
+                placeholder="081234567890"
             />
 
             <!-- Password -->

@@ -20,7 +20,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
                             {--date= : Tanggal acuan evaluasi (format Y-m-d), default hari ini}
                             {--dry-run : Simulasi tanpa mengubah database}';
 
-    protected $description = 'Evaluasi is_due dan hitung/sinkronisasi pelanggaran pada santri_permissions serta permission_extensions';
+    protected $description = 'Aktivasi izin terjadwal, evaluasi is_due, dan hitung/sinkronisasi pelanggaran pada santri_permissions serta permission_extensions';
 
     public function handle(): int
     {
@@ -32,11 +32,17 @@ class EvaluateSantriPermissionsDueCommand extends Command
         $dryRun = (bool) $this->option('dry-run');
         $cutoffDateString = $referenceDate->toDateString();
 
+        $activatedCount = 0;
         $permissionsUpdated = 0;
         $extensionsUpdated = 0;
         $violationsUpserted = 0;
 
         try {
+            $activatedCount = $this->activateScheduledPermissions(
+                $cutoffDateString,
+                $dryRun
+            );
+
             $permissionsUpdated = $this->evaluatePermissions(
                 $referenceDate,
                 $cutoffDateString,
@@ -57,9 +63,10 @@ class EvaluateSantriPermissionsDueCommand extends Command
         }
 
         $this->components->info(sprintf(
-            'Selesai (%s%s): permission diperbarui=%d, extension diperbarui=%d, pelanggaran disinkronkan=%d.',
+            'Selesai (%s%s): izin diaktifkan=%d, permission diperbarui=%d, extension diperbarui=%d, pelanggaran disinkronkan=%d.',
             $cutoffDateString,
             $dryRun ? ', dry-run' : '',
+            $activatedCount,
             $permissionsUpdated,
             $extensionsUpdated,
             $violationsUpserted
@@ -94,6 +101,25 @@ class EvaluateSantriPermissionsDueCommand extends Command
             (string) RegulationStatus::DITOLAK()->value,
             (string) RegulationStatus::KADALUARSA()->value,
         ];
+    }
+
+    private function activateScheduledPermissions(
+        string $cutoffDateString,
+        bool $dryRun
+    ): int {
+        $query = SantriPermission::query()
+            ->where('regulation_status', RegulationStatus::DIJADWALKAN()->value)
+            ->whereNull('actual_finished_date')
+            ->whereNotNull('start_date')
+            ->whereDate('start_date', '<=', $cutoffDateString);
+
+        if ($dryRun) {
+            return $query->count();
+        }
+
+        return $query->update([
+            'regulation_status' => RegulationStatus::AKTIF()->value,
+        ]);
     }
 
     private function evaluatePermissions(

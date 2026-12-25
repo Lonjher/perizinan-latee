@@ -1,9 +1,36 @@
 <?php
 
-use App\Http\Controllers\ImpersonationController;
 use Illuminate\Support\Facades\Route;
 
-Route::view('/', 'welcome')->name('home');    
+Route::view('/', 'welcome')->name('home');
+
+Route::get('/surat-izin/verifikasi/{token}', function (string $token) {
+    $letter = PermissionLetter::query()
+        ->with([
+            'formalInstitution:id,name',
+            'permission.santri:id,name,nis,area_id,room_number,formal_institution_class_id',
+            'permission.santri.area:id,name',
+            'permission.santri.formalInstitutionClass:id,name',
+            'permission.permissionType:id,name',
+            'permission.serviceType:id,name',
+        ])
+        ->where('verification_token', $token)
+        ->first();
+
+    if (! $letter) {
+        return response()->view('permission-letters.verify', [
+            'letter' => null,
+            'isValid' => false,
+            'token' => $token,
+        ], 404);
+    }
+
+    return view('permission-letters.verify', [
+        'letter' => $letter,
+        'isValid' => (bool) $letter->status && $letter->permission !== null,
+        'token' => $token,
+    ]);
+})->name('permission-letters.verify');    
     
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('/dashboard', 'pages::dashboard')->name('dashboard');

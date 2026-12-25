@@ -12,12 +12,8 @@
                 <section class="relative hidden flex-col justify-between overflow-hidden border-r border-slate-200 bg-gradient-to-br from-slate-100 via-teal-50 to-white p-8 dark:border-slate-800 dark:from-slate-800 dark:via-slate-900 dark:to-slate-950 lg:col-span-5 lg:flex xl:p-9">
                     <div aria-hidden="true" class="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-teal-300/30 blur-3xl"></div>
                     <div class="relative z-10 flex items-center gap-3">
-                        <div class="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-white shadow ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
+                        <div class="flex w-20 items-center justify-center overflow-hidden rounded-full">
                             <img src="{{ asset('images/logo.webp') }}" alt="Logo Annuqayah Latee" class="h-full w-full object-cover">
-                        </div>
-                        <div>
-                            <p class="text-xs font-extrabold tracking-wider text-slate-900 dark:text-white">ANNUQAYAH LATEE</p>
-                            <p class="text-[8px] uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400">Sistem Informasi Pesantren</p>
                         </div>
                     </div>
 
@@ -34,7 +30,7 @@
                             Masuk ke akun Anda untuk mengakses layanan dan informasi Pondok Pesantren Annuqayah Latee — mulai dari data santri, akademik, hingga administrasi pesantren.
                         </p>
                         <div class="my-6 h-px w-full bg-gradient-to-r from-slate-300 to-transparent dark:from-slate-700"></div>
-                        <p class="text-[9px] font-bold uppercase tracking-[0.25em] text-slate-400 dark:text-slate-500">Annuqayah Latee</p>
+                        <p class="text-[9px] font-bold uppercase tracking-[0.25em] text-slate-400 dark:text-slate-500">PP Annuqayah Latee</p>
                         <p class="mt-1.5 text-[10px] text-slate-500 dark:text-slate-400">Guluk-Guluk · Sumenep · Jawa Timur</p>
                     </div>
 
@@ -47,19 +43,33 @@
                 {{-- Form login --}}
                 <main class="flex items-center justify-center px-5 py-8 sm:px-8 lg:col-span-7 lg:px-10 lg:py-10">
                     <div class="w-full max-w-sm">
-                        <div class="mb-7 flex items-center justify-between gap-4">
+                        <div class="mb-7 flex items-center justify-between md:justify-end gap-4 mb-4">
                             <div class="flex items-center gap-3 lg:hidden">
                                 <div class="h-10 w-10 overflow-hidden rounded-full bg-white shadow ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
                                     <img src="{{ asset('images/logo.webp') }}" alt="Logo Annuqayah Latee" class="h-full w-full object-cover">
                                 </div>
                                 <div>
-                                    <p class="text-xs font-extrabold tracking-wider text-slate-900 dark:text-white">ANNUQAYAH LATEE</p>
+                                    <p class="text-xs font-extrabold tracking-wider text-slate-900 dark:text-white">PP ANNUQAYAH LATEE</p>
                                     <p class="text-[9px] uppercase tracking-wider text-slate-500 dark:text-slate-400">Sistem Informasi Pesantren</p>
                                 </div>
                             </div>
-                            <span class="hidden text-[10px] font-bold uppercase tracking-[0.2em] text-teal-700 dark:text-teal-300 lg:inline">Akses Akun</span>
-                            <button type="button" id="theme-toggle" aria-label="Ubah tema" class="ml-auto grid h-8 w-8 place-items-center rounded-full border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700">
-                                <span id="theme-icon" class="text-base" aria-hidden="true">☾</span>
+                            <button type="button" x-data
+                                x-on:click="$flux.appearance = $flux.appearance === 'dark' ? 'light' : 'dark'"
+                                :aria-label="$flux.appearance === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'"
+                                class="inline-flex size-9 shrink-0 items-center justify-center rounded-xl cursor-pointer mx-2
+                                    bg-white/90 border border-slate-200/80 shadow-sm shadow-emerald-500/15
+                                    text-slate-500 transition hover:bg-slate-100
+                                    dark:bg-slate-800/80 dark:border-slate-700/80 dark:text-slate-400 dark:hover:bg-slate-800">
+                                {{-- Ikon bulan (light mode) --}}
+                                <svg x-show="$flux.appearance !== 'dark'" class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                                </svg>
+                                {{-- Ikon matahari (dark mode) --}}
+                                <svg x-show="$flux.appearance === 'dark'" x-cloak class="size-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                                </svg>
                             </button>
                         </div>
 
@@ -132,22 +142,4 @@
             </div>
         </div>
     </div>
-
-    <script>
-        (() => {
-            const root = document.documentElement;
-            const toggle = document.getElementById('theme-toggle');
-            const icon = document.getElementById('theme-icon');
-            const applyTheme = (dark) => {
-                root.classList.toggle('dark', dark);
-                if (icon) icon.textContent = dark ? '☀' : '☾';
-            };
-            try { applyTheme(localStorage.getItem('modern-auth-theme') === 'dark'); } catch (_) {}
-            toggle?.addEventListener('click', () => {
-                const dark = !root.classList.contains('dark');
-                applyTheme(dark);
-                try { localStorage.setItem('modern-auth-theme', dark ? 'dark' : 'light'); } catch (_) {}
-            });
-        })();
-    </script>
 </x-layouts::auth>
