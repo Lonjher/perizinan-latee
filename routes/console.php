@@ -11,3 +11,5 @@ Artisan::command('inspire', function () {
 Schedule::command('permissions:evaluate-due')
     ->dailyAt('00:05')
     ->withoutOverlapping();
+
+Schedule::command('permission-letters:generate')->dailyAt('06:00');

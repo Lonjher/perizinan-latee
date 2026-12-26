@@ -56,7 +56,7 @@
                         </flux:sidebar.item>
                     @endcan
                     @can('permission-letters.view')
-                        <flux:sidebar.item icon="document-text" href="#"
+                        <flux:sidebar.item icon="document-text" href="{{ route('permission-letters.index') }}"
                             :current="request()->is('permission-letters*')" wire:navigate>
                             {{ __('Surat Izin') }}
                         </flux:sidebar.item>

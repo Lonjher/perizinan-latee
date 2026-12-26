@@ -8,6 +8,8 @@ use App\Models\SantriPermission;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use App\Enums\RegulationStatus;
+use Illuminate\Support\Carbon;
 
 class PermissionLetterService
 {
@@ -70,4 +72,70 @@ class PermissionLetterService
 
         return $token;
     }
+
+    /**
+ * Menerbitkan surat izin otomatis untuk semua perizinan aktif pada tanggal tertentu (default hari ini).
+ *
+ * @return array{created: int, skipped: int, missing_institution: int}
+ */
+public function issueActiveLetters(CarbonInterface|string|null $effectiveDate = null): array
+{
+    $date = $effectiveDate
+        ? Carbon::parse($effectiveDate)->startOfDay()
+        : now()->startOfDay();
+    $dateString = $date->toDateString();
+
+    $summary = [
+        'created' => 0,
+        'skipped' => 0,
+        'missing_institution' => 0,
+    ];
+
+    $permissions = SantriPermission::query()
+        ->with(['santri:id,name,formal_institution_class_id', 'santri.formalInstitutionClass:id,formal_institution_id'])
+        ->where('regulation_status', RegulationStatus::AKTIF()->value)
+        ->whereDate('start_date', '<=', $dateString)
+        ->get();
+
+    foreach ($permissions as $permission) {
+        $endDate = ($permission->effective_end_date ?? $permission->last_date)?->toDateString();
+
+        // Lewati jika sudah melewati batas akhir efektif
+        if ($endDate !== null && $dateString > $endDate) {
+            continue;
+        }
+
+        // Ambil sekolah langsung dari atribut santri
+        $institutionId = $permission->santri?->formal_institution_id
+            ?? $permission->santri?->formalInstitutionClass?->formal_institution_id;
+
+        if (! $institutionId) {
+            $summary['missing_institution']++;
+            continue;
+        }
+
+        // Deteksi surat izin yang masih berlaku agar tidak duplikasi
+        $alreadyExists = PermissionLetter::query()
+            ->where('santri_permission_id', $permission->getKey())
+            ->where('status', true)
+            ->whereDate('effective_date', $dateString)
+            ->exists();
+
+        if ($alreadyExists) {
+            $summary['skipped']++;
+            continue;
+        }
+
+        $institution = FormalInstitution::query()->find($institutionId);
+        if (! $institution) {
+            $summary['missing_institution']++;
+            continue;
+        }
+
+        $this->issueLetter($permission, $institution, $dateString, true);
+        $summary['created']++;
+    }
+
+    return $summary;
+}
 }
