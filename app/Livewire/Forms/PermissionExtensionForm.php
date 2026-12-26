@@ -12,6 +12,8 @@ use Spatie\Enum\Laravel\Rules\EnumRule;
 
 class PermissionExtensionForm extends Form
 {
+    public ?string $last_previous_permission_date = null;
+
     public ?string $last_new_permission_date = null;
 
     public ?string $submitted_at = null;
@@ -30,6 +32,10 @@ class PermissionExtensionForm extends Form
 
     public function initFromPermission(SantriPermission $permission): void
     {
+        $currentDeadline = ($permission->effective_end_date ?? $permission->last_date)?->toDateString();
+
+        $this->last_previous_permission_date = $currentDeadline;
+        $this->last_new_permission_date = $currentDeadline;
         $this->applicant_name = $permission->applicant_name;
         $this->submitted_at = now()->toDateString();
     }
@@ -40,11 +46,12 @@ class PermissionExtensionForm extends Form
     protected function rules(): array
     {
         return [
+            'last_previous_permission_date' => ['required', 'date'],
             'last_new_permission_date' => ['required', 'date'],
             'submitted_at' => ['nullable', 'date'],
             'applicant_name' => ['nullable', 'string', 'max:255'],
             'reason' => ['nullable', 'string', 'max:255'],
-            'submission_method' => ['required', 'string', 'max:100'],
+            'submission_method' => ['required', 'string', 'max:255'],
             'attachment' => ['nullable', 'string', 'max:255'],
             'violation_type' => ['nullable', new EnumRule(ViolationType::class)],
             'exemption_excuse' => ['nullable', 'string', 'max:255'],
@@ -73,6 +80,7 @@ class PermissionExtensionForm extends Form
         $extension = $service->extendPermission(
             $permission,
             [
+                'last_previous_permission_date' => $this->last_previous_permission_date,
                 'last_new_permission_date' => $this->last_new_permission_date,
                 'applicant_name' => $this->applicant_name,
                 'reason' => $this->reason,

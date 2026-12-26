@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\RegulationStatus;
 use App\Models\SantriPermission;
 use App\Models\SantriPermissionType;
 use Flux\Flux;
@@ -79,9 +80,9 @@ new #[Title('Perizinan Santri')]
 
         return [
             'total' => (clone $base)->count(),
-            'pending' => (clone $base)->where('permission_status', 'pending')->count(),
-            'active' => (clone $base)->where('permission_status', 'approved')->count(),
-            'finished' => (clone $base)->where('permission_status', 'finished')->count(),
+            'pending' => (clone $base)->where('regulation_status', RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()->value)->count(),
+            'active' => (clone $base)->where('regulation_status', RegulationStatus::AKTIF()->value)->count(),
+            'expired' => (clone $base)->where('regulation_status', RegulationStatus::KADALUARSA()->value)->count(),
         ];
     }
 
@@ -98,25 +99,26 @@ new #[Title('Perizinan Santri')]
                 'anamnesias:id,name',
             ])
             ->when($this->search !== '', function ($query): void {
-                $query->where(function ($sub): void {
-                    $sub->where('reason', 'like', '%' . $this->search . '%')
-                        ->orWhereHas('santri', function ($q): void {
-                            $q->where('name', 'like', '%' . $this->search . '%')
-                                ->orWhere('nis', 'like', '%' . $this->search . '%');
+                $keyword = '%' . trim($this->search) . '%';
+                $query->where(function ($sub) use ($keyword): void {
+                    $sub->where('note_necessity', 'like', $keyword)
+                        ->orWhereHas('santri', function ($q) use ($keyword): void {
+                            $q->where('name', 'like', $keyword)
+                                ->orWhere('nis', 'like', $keyword);
                         });
                 });
             })
             ->when($this->categoryFilter === 'sakit', function ($query): void {
-                $query->whereNotNull('service_type_id');
+                $query->where('is_sick', true);
             })
             ->when($this->categoryFilter === 'non_sakit', function ($query): void {
-                $query->whereNull('service_type_id');
+                $query->where('is_sick', false);
             })
             ->when($this->typeFilter !== '', function ($query): void {
                 $query->where('santri_permission_type_id', $this->typeFilter);
             })
             ->when($this->statusFilter !== '', function ($query): void {
-                $query->where('permission_status', $this->statusFilter);
+                $query->where('regulation_status', $this->statusFilter);
             })
             ->latest()
             ->paginate(10);
@@ -171,14 +173,14 @@ new #[Title('Perizinan Santri')]
                     <div class="text-[10px] font-medium text-amber-600/80 dark:text-amber-400/80">Menunggu</div>
                 </div>
                 <div
-                    class="rounded-xl border border-sky-200/70 bg-sky-50/70 px-3 py-2 text-center dark:border-sky-900/50 dark:bg-sky-950/30">
-                    <div class="text-sm font-bold text-sky-700 dark:text-sky-300">{{ $this->stats['active'] }}</div>
-                    <div class="text-[10px] font-medium text-sky-600/80 dark:text-sky-400/80">Aktif</div>
+                    class="rounded-xl border border-emerald-200/70 bg-emerald-50/70 px-3 py-2 text-center dark:border-emerald-900/50 dark:bg-emerald-950/30">
+                    <div class="text-sm font-bold text-emerald-700 dark:text-emerald-300">{{ $this->stats['active'] }}</div>
+                    <div class="text-[10px] font-medium text-emerald-600/80 dark:text-emerald-400/80">Aktif</div>
                 </div>
                 <div
-                    class="rounded-xl border border-emerald-200/70 bg-emerald-50/70 px-3 py-2 text-center dark:border-emerald-900/50 dark:bg-emerald-950/30">
-                    <div class="text-sm font-bold text-emerald-700 dark:text-emerald-300">{{ $this->stats['finished'] }}</div>
-                    <div class="text-[10px] font-medium text-emerald-600/80 dark:text-emerald-400/80">Selesai</div>
+                    class="rounded-xl border border-slate-200/70 bg-slate-50/70 px-3 py-2 text-center dark:border-slate-700 dark:bg-slate-800/50">
+                    <div class="text-sm font-bold text-slate-700 dark:text-slate-300">{{ $this->stats['expired'] }}</div>
+                    <div class="text-[10px] font-medium text-slate-500 dark:text-slate-400">Kadaluarsa</div>
                 </div>
             </div>
         </div>
@@ -189,7 +191,7 @@ new #[Title('Perizinan Santri')]
         <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5">
             <div class="w-full sm:w-64">
                 <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass"
-                    placeholder="Cari nama, NIS, atau alasan..." size="sm" />
+                    placeholder="Cari nama, NIS, atau keperluan..." size="sm" />
             </div>
 
             <div class="w-full sm:w-36">
@@ -209,13 +211,24 @@ new #[Title('Perizinan Santri')]
                 </flux:select>
             </div>
 
-            <div class="w-full sm:w-40">
+            <div class="w-full sm:w-48">
                 <flux:select wire:model.live="statusFilter" size="sm">
                     <flux:select.option value="">Semua Status</flux:select.option>
-                    <flux:select.option value="pending">Menunggu</flux:select.option>
-                    <flux:select.option value="approved">Disetujui</flux:select.option>
-                    <flux:select.option value="rejected">Ditolak</flux:select.option>
-                    <flux:select.option value="finished">Selesai</flux:select.option>
+                    <flux:select.option value="{{ RegulationStatus::DIJADWALKAN()->value }}">
+                        {{ RegulationStatus::DIJADWALKAN()->label }}
+                    </flux:select.option>
+                    <flux:select.option value="{{ RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()->value }}">
+                        {{ RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()->label }}
+                    </flux:select.option>
+                    <flux:select.option value="{{ RegulationStatus::AKTIF()->value }}">
+                        {{ RegulationStatus::AKTIF()->label }}
+                    </flux:select.option>
+                    <flux:select.option value="{{ RegulationStatus::DITOLAK()->value }}">
+                        {{ RegulationStatus::DITOLAK()->label }}
+                    </flux:select.option>
+                    <flux:select.option value="{{ RegulationStatus::KADALUARSA()->value }}">
+                        {{ RegulationStatus::KADALUARSA()->label }}
+                    </flux:select.option>
                 </flux:select>
             </div>
 
@@ -254,22 +267,24 @@ new #[Title('Perizinan Santri')]
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                     @forelse ($this->permissions as $permission)
                         @php
-                            $isSakit = (bool) ($permission->is_sick ?? filled($permission->service_type_id));
+                            $isSakit = (bool) $permission->is_sick;
                             $isHome = (bool) $permission->is_home;
 
-                            // Ambil tanggal perpanjangan terakhir jika ada; jika tidak, pakai last_date (tgl_akhir)
-                            $extensionDate = $permission->extension_date
-                                ?? $permission->extended_date
-                                ?? $permission->latestExtension?->new_last_date
-                                ?? null;
-                            $hasExtension = filled($extensionDate);
-                            $effectiveEndDate = $hasExtension ? $extensionDate : ($permission->last_date ?? $permission->end_date);
+                            $effectiveEndDate = $permission->effective_end_date ?? $permission->last_date;
+                            $hasExtension = $permission->effective_end_date !== null
+                                && $permission->last_date !== null
+                                && $permission->effective_end_date->gt($permission->last_date);
 
-                            $statusBadge = match ($permission->status) {
-                                'approved' => ['color' => 'sky', 'label' => 'Disetujui'],
-                                'finished' => ['color' => 'emerald', 'label' => 'Selesai'],
-                                'rejected' => ['color' => 'rose', 'label' => 'Ditolak'],
-                                default => ['color' => 'amber', 'label' => 'Menunggu'],
+                            $statusEnum = $permission->regulation_status instanceof RegulationStatus
+                                ? $permission->regulation_status
+                                : RegulationStatus::from($permission->regulation_status);
+
+                            $badgeColor = match ($statusEnum->value) {
+                                RegulationStatus::AKTIF()->value => 'emerald',
+                                RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()->value => 'amber',
+                                RegulationStatus::DITOLAK()->value => 'rose',
+                                RegulationStatus::DIJADWALKAN()->value => 'sky',
+                                default => 'zinc',
                             };
                         @endphp
 
@@ -324,7 +339,7 @@ new #[Title('Perizinan Santri')]
                                     @if ($isSakit && $permission->anamnesias->isNotEmpty())
                                         {{ $permission->anamnesias->pluck('name')->join(', ') }}
                                     @else
-                                        {{ $permission->note_necessity ?? $permission->reason ?? '—' }}
+                                        {{ $permission->note_necessity ?? '—' }}
                                     @endif
                                 </div>
                             </td>
@@ -335,7 +350,7 @@ new #[Title('Perizinan Santri')]
                                     <span class="text-slate-400">s.d.</span>
                                     @if ($effectiveEndDate)
                                         <span class="font-medium {{ $hasExtension ? 'text-indigo-600 dark:text-indigo-400' : '' }}">
-                                            {{ \Illuminate\Support\Carbon::parse($effectiveEndDate)->format('d/m/Y') }}
+                                            {{ $effectiveEndDate->format('d/m/Y') }}
                                         </span>
                                     @else
                                         <span>—</span>
@@ -345,24 +360,22 @@ new #[Title('Perizinan Santri')]
                                 @if ($hasExtension)
                                     <div class="mt-0.5 inline-flex items-center gap-1 text-[10px] font-medium text-indigo-600 dark:text-indigo-400">
                                         <span>Diperpanjang</span>
-                                        @if ($permission->last_date)
-                                            <span class="text-slate-400 line-through">
-                                                {{ $permission->last_date->format('d/m/Y') }}
-                                            </span>
-                                        @endif
+                                        <span class="text-slate-400 line-through">
+                                            {{ $permission->last_date->format('d/m/Y') }}
+                                        </span>
                                     </div>
                                 @endif
 
-                                @if ($permission->tp_to_p_date ?? $permission->returned_at)
+                                @if ($permission->tp_to_p_date)
                                     <div class="mt-0.5 text-[10px] text-emerald-600 dark:text-emerald-400">
-                                        Kembali: {{ ($permission->tp_to_p_date ?? $permission->returned_at)?->format('d/m/Y') }}
+                                        Kembali: {{ $permission->tp_to_p_date->format('d/m/Y') }}
                                     </div>
                                 @endif
                             </td>
 
                             <td class="px-4 py-3">
-                                <flux:badge size="sm" :color="$statusBadge['color']">
-                                    {{ $statusBadge['label'] }}
+                                <flux:badge size="sm" :color="$badgeColor">
+                                    {{ $statusEnum->label }}
                                 </flux:badge>
                             </td>
 
@@ -413,4 +426,5 @@ new #[Title('Perizinan Santri')]
     <livewire:permissions.edit />
     <livewire:permissions.detail />
     <livewire:permissions.finish />
+    <livewire:permission-extensions.create />
 </div>

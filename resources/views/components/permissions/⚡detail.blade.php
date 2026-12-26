@@ -1,9 +1,12 @@
 <?php
 
 use App\Enums\RegulationStatus;
+use App\Models\PermissionExtension;
 use App\Models\SantriPermission;
 use Flux\Flux;
+use Illuminate\Database\Eloquent\Collection;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\On;
 use Livewire\Component;
 
 new class extends Component {
@@ -17,6 +20,15 @@ new class extends Component {
         $this->rejection_excuse = '';
         $this->permissionId = $id;
         unset($this->permission);
+        unset($this->extensions);
+    }
+
+    #[On('extension-saved')]
+    #[On('permission-saved')]
+    public function refreshDetail(): void
+    {
+        unset($this->permission);
+        unset($this->extensions);
     }
 
     #[Computed]
@@ -38,11 +50,24 @@ new class extends Component {
             ->find($this->permissionId);
     }
 
+    #[Computed]
+    public function extensions(): Collection
+    {
+        if (! $this->permissionId) {
+            return new Collection();
+        }
+
+        return PermissionExtension::query()
+            ->where('santri_permission_id', $this->permissionId)
+            ->orderByDesc('renewal_cycle')
+            ->get();
+    }
+
     public function approve(): void
     {
         $permission = SantriPermission::query()->findOrFail($this->permissionId);
         $permission->update([
-            'regulation_status' => RegulationStatus::DISETUJUI(),
+            'regulation_status' => RegulationStatus::AKTIF(),
             'rejection_excuse' => null,
         ]);
 
@@ -120,6 +145,21 @@ new class extends Component {
                     </div>
                 </div>
 
+                @php
+                    $p = $this->permission;
+                    $extensions = $this->extensions;
+                    $extensionCount = $extensions->count();
+                    $latestExtension = $extensions->first();
+                    $effectiveEndDate = $latestExtension?->last_new_permission_date ?? $p?->effective_end_date ?? $p?->last_date;
+                    $statusEnum = null;
+
+                    if ($p) {
+                        $statusEnum = $p->regulation_status instanceof RegulationStatus
+                            ? $p->regulation_status
+                            : RegulationStatus::from($p->regulation_status);
+                    }
+                @endphp
+
                 <div class="flex-1 overflow-y-auto px-4 py-3 space-y-3 text-xs">
                     <div wire:loading wire:target="load" class="space-y-3 py-2">
                         <div class="h-12 w-full animate-pulse rounded-xl bg-slate-200/70 dark:bg-zinc-800"></div>
@@ -127,14 +167,32 @@ new class extends Component {
                     </div>
 
                     <div wire:loading.remove wire:target="load">
-                        @if ($p = $this->permission)
+                        @if ($p)
                             <div class="space-y-3">
                                 <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-zinc-700 dark:bg-zinc-800/50">
-                                    <div class="font-bold text-slate-900 dark:text-white">{{ $p->santri?->name ?? '—' }}</div>
-                                    <div class="mt-0.5 text-[10px] text-slate-500 dark:text-zinc-400">
-                                        NIS: <span class="font-mono">{{ $p->santri?->nis }}</span> ·
-                                        {{ $p->santri?->formalInstitutionClass?->name ?? '—' }} ·
-                                        {{ $p->santri?->area?->name ?? '—' }}
+                                    <div class="flex items-start justify-between gap-2">
+                                        <div class="min-w-0">
+                                            <div class="font-bold text-slate-900 dark:text-white">{{ $p->santri?->name ?? '—' }}</div>
+                                            <div class="mt-0.5 text-[10px] text-slate-500 dark:text-zinc-400">
+                                                NIS: <span class="font-mono">{{ $p->santri?->nis }}</span> ·
+                                                {{ $p->santri?->formalInstitutionClass?->name ?? '—' }} ·
+                                                {{ $p->santri?->area?->name ?? '—' }}
+                                            </div>
+                                        </div>
+                                        @if ($statusEnum)
+                                            @php
+                                                $badgeColor = match ($statusEnum->value) {
+                                                    RegulationStatus::AKTIF()->value => 'emerald',
+                                                    RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()->value => 'amber',
+                                                    RegulationStatus::DITOLAK()->value => 'rose',
+                                                    RegulationStatus::DIJADWALKAN()->value => 'sky',
+                                                    default => 'zinc',
+                                                };
+                                            @endphp
+                                            <flux:badge size="sm" :color="$badgeColor" class="shrink-0">
+                                                {{ $statusEnum->label }}
+                                            </flux:badge>
+                                        @endif
                                     </div>
                                 </div>
 
@@ -175,9 +233,21 @@ new class extends Component {
                                     @endif
                                     <div class="flex justify-between py-2 gap-3">
                                         <dt class="text-slate-500 dark:text-zinc-400">Periode</dt>
-                                        <dd class="font-medium text-slate-900 dark:text-white">
-                                            {{ $p->start_date?->format('d/m/Y') ?? '—' }}
-                                            @if ($p->last_date) s.d. {{ $p->last_date->format('d/m/Y') }} @endif
+                                        <dd class="text-right">
+                                            <div class="font-medium text-slate-900 dark:text-white">
+                                                {{ $p->start_date?->format('d/m/Y') ?? '—' }}
+                                                @if ($effectiveEndDate)
+                                                    s.d.
+                                                    <span class="{{ $extensionCount > 0 ? 'font-semibold text-indigo-600 dark:text-indigo-400' : '' }}">
+                                                        {{ $effectiveEndDate->format('d/m/Y') }}
+                                                    </span>
+                                                @endif
+                                            </div>
+                                            @if ($extensionCount > 0 && $p->last_date)
+                                                <div class="mt-0.5 text-[10px] text-slate-400">
+                                                    Batas awal: <span class="line-through">{{ $p->last_date->format('d/m/Y') }}</span>
+                                                </div>
+                                            @endif
                                         </dd>
                                     </div>
                                     @if ($p->tp_to_p_date)
@@ -188,7 +258,9 @@ new class extends Component {
                                     @endif
                                     @if ($p->note_necessity)
                                         <div class="py-2">
-                                            <dt class="text-slate-500 dark:text-zinc-400 mb-1">Keperluan / Catatan</dt>
+                                            <dt class="text-slate-500 dark:text-zinc-400 mb-1">
+                                                {{ $p->is_sick ? 'Catatan' : 'Keperluan' }}
+                                            </dt>
                                             <dd class="text-slate-800 dark:text-zinc-200">{{ $p->note_necessity }}</dd>
                                         </div>
                                     @endif
@@ -210,6 +282,70 @@ new class extends Component {
                                     @endif
                                 </dl>
 
+                                {{-- Riwayat Perpanjangan --}}
+                                <div class="rounded-xl border border-indigo-200/70 bg-indigo-50/40 p-3 dark:border-indigo-900/50 dark:bg-indigo-950/20 space-y-2.5">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <div class="flex items-center gap-1.5 font-semibold text-indigo-800 dark:text-indigo-200">
+                                            <flux:icon.calendar-days class="size-3.5" />
+                                            <span>Riwayat Perpanjangan</span>
+                                        </div>
+                                        <flux:badge size="sm" :color="$extensionCount > 0 ? 'indigo' : 'zinc'">
+                                            {{ $extensionCount }}× diajukan
+                                        </flux:badge>
+                                    </div>
+
+                                    @forelse ($extensions as $ext)
+                                        <div wire:key="detail-ext-{{ $ext->id }}"
+                                            class="rounded-lg border border-indigo-100 bg-white/90 p-2.5 space-y-1 dark:border-indigo-900/40 dark:bg-zinc-900/80">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <div class="flex flex-wrap items-center gap-1.5">
+                                                    <span class="font-semibold text-indigo-700 dark:text-indigo-300">
+                                                        Perpanjangan ke-{{ $ext->renewal_cycle }}
+                                                    </span>
+                                                    @if ($ext->is_due)
+                                                        <flux:badge size="sm" color="rose">Jatuh Tempo</flux:badge>
+                                                    @endif
+                                                </div>
+                                                <span class="text-[10px] capitalize text-slate-400 dark:text-zinc-500">
+                                                    {{ $ext->submission_method }}
+                                                </span>
+                                            </div>
+
+                                            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                                <span class="text-slate-400 line-through">
+                                                    {{ $ext->last_previous_permission_date?->format('d/m/Y') ?? '—' }}
+                                                </span>
+                                                <flux:icon.arrow-right class="size-3 text-slate-400" />
+                                                <span class="font-semibold text-slate-900 dark:text-white">
+                                                    {{ $ext->last_new_permission_date?->format('d/m/Y') ?? '—' }}
+                                                </span>
+                                            </div>
+
+                                            @if ($ext->reason)
+                                                <p class="text-[11px] text-slate-600 dark:text-zinc-300">
+                                                    {{ $ext->reason }}
+                                                </p>
+                                            @endif
+
+                                            <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[10px] text-slate-500 dark:text-zinc-400">
+                                                <span>Pemohon: {{ $ext->applicant_name ?: '—' }}</span>
+                                                @if ($ext->attachment)
+                                                    <a href="{{ \Illuminate\Support\Facades\Storage::url($ext->attachment) }}"
+                                                        target="_blank" rel="noopener"
+                                                        class="inline-flex items-center gap-1 font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400">
+                                                        <flux:icon.photo class="size-3" />
+                                                        Lihat Bukti
+                                                    </a>
+                                                @endif
+                                            </div>
+                                        </div>
+                                    @empty
+                                        <p class="text-[11px] text-slate-500 dark:text-zinc-400">
+                                            Belum ada perpanjangan yang diajukan untuk izin ini.
+                                        </p>
+                                    @endforelse
+                                </div>
+
                                 <div x-show="showReject" x-cloak class="pt-1">
                                     <flux:input wire:model="rejection_excuse" label="Alasan Penolakan" placeholder="Wajib diisi..." size="sm" />
                                 </div>
@@ -218,13 +354,13 @@ new class extends Component {
                     </div>
                 </div>
 
-                <div class="shrink-0 flex items-center justify-end gap-2 px-4 py-2.5 border-t border-slate-200 dark:border-zinc-700 bg-slate-50/50 dark:bg-zinc-900/50">
+                <div class="shrink-0 flex flex-wrap items-center justify-end gap-2 px-4 py-2.5 border-t border-slate-200 dark:border-zinc-700 bg-slate-50/50 dark:bg-zinc-900/50">
                     <button type="button" @click="show = false"
                         class="px-4 py-1.5 text-[11px] font-medium rounded-full text-slate-700 dark:text-zinc-300 bg-white dark:bg-zinc-800 border border-slate-300 dark:border-zinc-600 hover:bg-slate-50 transition">
                         Tutup
                     </button>
 
-                    @if ($this->permission && ($this->permission->regulation_status instanceof RegulationStatus ? $this->permission->regulation_status->value : $this->permission->regulation_status) === 'menunggu_verifikasi_kamtib')
+                    @if ($statusEnum?->equals(RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()))
                         <button type="button" x-show="!showReject" @click="showReject = true"
                             class="px-4 py-1.5 text-[11px] font-medium rounded-full text-white bg-rose-600 hover:bg-rose-700 transition">
                             Tolak
@@ -236,6 +372,17 @@ new class extends Component {
                         <button type="button" x-show="!showReject" wire:click="approve" wire:loading.attr="disabled"
                             class="px-4 py-1.5 text-[11px] font-medium rounded-full text-white bg-emerald-600 hover:bg-emerald-700 transition">
                             Setujui
+                        </button>
+                    @endif
+
+                    @if ($statusEnum?->equals(RegulationStatus::AKTIF()))
+                        <button type="button"
+                            x-on:click="$dispatch('open-create-extension', { permissionId: {{ $permissionId }} })"
+                            class="inline-flex items-center gap-1.5 px-4 py-1.5 text-[11px] font-medium rounded-full
+                                text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50
+                                border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition">
+                            <flux:icon.calendar-days class="size-3.5" />
+                            Perpanjang Izin
                         </button>
                     @endif
                 </div>

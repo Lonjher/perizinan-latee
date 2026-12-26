@@ -50,7 +50,7 @@
                         </flux:sidebar.item>
                     @endcan
                     @can('permission-extensions.view')
-                        <flux:sidebar.item icon="clock" href="#"
+                        <flux:sidebar.item icon="clock" href="{{ route('permission-extensions.index') }}"
                             :current="request()->is('permission-extensions*')" wire:navigate>
                             {{ __('Perpanjangan Izin') }}
                         </flux:sidebar.item>
