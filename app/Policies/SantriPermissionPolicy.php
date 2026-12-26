@@ -67,15 +67,13 @@ class SantriPermissionPolicy
             return false;
         }
 
-        if ($user->hasRole('kamtib')) {
-            return true;
+        $isSickNonHome = (bool) $permission->is_sick && ! (bool) $permission->is_home;
+
+        if ($isSickNonHome) {
+            return $user->hasRole('dok');
         }
 
-        if ($user->hasAnyRole(['dok', 'bk'])) {
-            return (bool) $permission->is_sick && ! (bool) $permission->is_home;
-        }
-
-        return false;
+        return $user->hasRole('kamtib');
     }
 
     public function delete(User $user, SantriPermission $permission): bool

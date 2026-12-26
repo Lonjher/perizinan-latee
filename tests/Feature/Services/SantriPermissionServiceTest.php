@@ -131,6 +131,62 @@ class SantriPermissionServiceTest extends TestCase
         ]);
     }
 
+    public function test_late_extension_converts_lambat_kembali_to_lambat_perpanjang_and_reactivates_letter(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-16');
+
+        $permission = SantriPermission::factory()->create([
+            'is_home' => true,
+            'start_date' => '2026-12-10',
+            'last_date' => '2026-12-14',
+            'effective_end_date' => '2026-12-14',
+            'regulation_status' => RegulationStatus::AKTIF(),
+            'is_due' => true,
+            'permission_status' => false,
+            'actual_finished_date' => null,
+        ]);
+
+        SantriViolation::factory()->create([
+            'santri_permission_id' => $permission->id,
+            'santri_id' => $permission->santri_id,
+            'permission_extension_id' => null,
+            'violation_type' => ViolationType::LAMBAT_KEMBALI(),
+            'day_count' => 2,
+            'is_verified' => false,
+        ]);
+
+        $letter = PermissionLetter::factory()->create([
+            'santri_permission_id' => $permission->id,
+            'effective_date' => '2026-12-14',
+            'status' => false,
+        ]);
+
+        $extension = app(SantriPermissionService::class)->extendPermission($permission, [
+            'last_new_permission_date' => '2026-12-20',
+            'submission_method' => 'offline',
+            'reason' => 'Perpanjangan setelah jatuh tempo',
+        ]);
+
+        // Tidak boleh ada duplikat pelanggaran: berubah menjadi lambat_perpanjang
+        $this->assertDatabaseCount('santri_violations', 1);
+        $this->assertDatabaseHas('santri_violations', [
+            'santri_permission_id' => $permission->id,
+            'permission_extension_id' => $extension->id,
+            'violation_type' => ViolationType::LAMBAT_PERPANJANG()->value,
+            'day_count' => 2,
+        ]);
+        $this->assertDatabaseMissing('santri_violations', [
+            'santri_permission_id' => $permission->id,
+            'violation_type' => ViolationType::LAMBAT_KEMBALI()->value,
+        ]);
+
+        // Surat izin aktif kembali sesuai tanggal pengajuan perpanjangan
+        $freshLetter = $letter->fresh();
+        $this->assertTrue((bool) $freshLetter?->status);
+        $this->assertSame('2026-12-16', $freshLetter?->effective_date?->toDateString());
+        $this->assertTrue((bool) $freshLetter?->isCurrentlyValid());
+    }
+
     public function test_finish_permission_marks_completed_deactivates_letters_and_syncs_late_violation(): void
     {
         $permission = SantriPermission::factory()->create([

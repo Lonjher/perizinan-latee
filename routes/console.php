@@ -29,7 +29,7 @@ Artisan::command('imports:cleanup-temp', function () {
 })->purpose('Hapus file JSON sementara hasil upload import santri yang berusia lebih dari 24 jam.');
 
 Schedule::command('permissions:evaluate-due')
-    ->dailyAt('00:05')
+    ->everyFiveMinutes()
     ->withoutOverlapping();
 
 Schedule::command('permission-letters:generate')->dailyAt('06:00');

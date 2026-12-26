@@ -177,14 +177,63 @@ class SantriPermissionService
 
             $lateDays = $this->calculateLateDays($previousDeadline, $submittedDate);
             if ($lateDays > 0) {
-                SantriViolation::create([
-                    'santri_permission_id' => $lockedPermission->getKey(),
-                    'santri_id' => $lockedPermission->santri_id,
-                    'permission_extension_id' => $extension->getKey(),
-                    'violation_type' => ViolationType::LAMBAT_PERPANJANG(),
-                    'day_count' => $lateDays,
-                    'is_verified' => false,
-                ]);
+                $existingOverdueViolation = SantriViolation::query()
+                    ->where('santri_permission_id', $lockedPermission->getKey())
+                    ->whereNull('permission_extension_id')
+                    ->whereIn('violation_type', [
+                        ViolationType::LAMBAT_KEMBALI()->value,
+                        ViolationType::LAMBAT_VERIFIKASI()->value,
+                    ])
+                    ->where('is_verified', false)
+                    ->first();
+
+                if ($existingOverdueViolation instanceof SantriViolation) {
+                    $existingOverdueViolation->update([
+                        'permission_extension_id' => $extension->getKey(),
+                        'violation_type' => ViolationType::LAMBAT_PERPANJANG(),
+                        'day_count' => $lateDays,
+                    ]);
+                } else {
+                    SantriViolation::create([
+                        'santri_permission_id' => $lockedPermission->getKey(),
+                        'santri_id' => $lockedPermission->santri_id,
+                        'permission_extension_id' => $extension->getKey(),
+                        'violation_type' => ViolationType::LAMBAT_PERPANJANG(),
+                        'day_count' => $lateDays,
+                        'is_verified' => false,
+                    ]);
+                }
+            }
+
+            // Aktifkan kembali surat izin terakhir sesuai tanggal pengajuan perpanjangan
+            // jika sebelumnya sempat dinonaktifkan saat jatuh tempo, atau terbitkan surat baru
+            // jika belum pernah ada surat dan batas akhir baru masih berlaku.
+            if ($newDeadline->greaterThanOrEqualTo($submittedDate)) {
+                $latestLetter = PermissionLetter::query()
+                    ->where('santri_permission_id', $lockedPermission->getKey())
+                    ->latest('effective_date')
+                    ->latest('id')
+                    ->first();
+
+                if ($latestLetter instanceof PermissionLetter) {
+                    if (! $latestLetter->status) {
+                        $latestLetter->update([
+                            'status' => true,
+                            'effective_date' => $submittedDate->toDateString(),
+                        ]);
+                    }
+                } else {
+                    $santri = $lockedPermission->santri()->with('formalInstitutionClass')->first();
+                    $institution = $santri?->formalInstitutionClass?->formalInstitution;
+                    if ($institution !== null) {
+                        app(PermissionLetterService::class)->issueLetter(
+                            $lockedPermission,
+                            $institution,
+                            $submittedDate->toDateString(),
+                            true
+                        );
+                    }
+                }
             }
 
             return $extension;

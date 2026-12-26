@@ -84,7 +84,6 @@ class PermissionRoleSeeder extends Seeder
 
         $bk->syncPermissions([
             'permissions.view',
-            'permissions.finish', // Dibatasi policy hanya is_sick = true && is_home = false
             'permission-extensions.view',
             'permission-letters.view',
             'permission-letters.create',

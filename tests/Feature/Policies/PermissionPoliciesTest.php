@@ -124,10 +124,11 @@ class PermissionPoliciesTest extends TestCase
 
         $this->assertTrue(Gate::forUser($kamtib)->allows('finish', $sickHomePermission));
         $this->assertTrue(Gate::forUser($kamtib)->allows('finish', $nonSickPermission));
+        $this->assertFalse(Gate::forUser($kamtib)->allows('finish', $sickNonHomePermission));
         $this->assertFalse(Gate::forUser($kamtib)->allows('finish', $pendingSickPermission));
         $this->assertFalse(Gate::forUser($kamtib)->allows('finish', $finishedSickPermission));
 
-        $this->assertTrue(Gate::forUser($bk)->allows('finish', $sickNonHomePermission));
+        $this->assertFalse(Gate::forUser($bk)->allows('finish', $sickNonHomePermission));
         $this->assertFalse(Gate::forUser($bk)->allows('finish', $sickHomePermission));
         $this->assertFalse(Gate::forUser($bk)->allows('finish', $nonSickPermission));
     }
@@ -151,10 +152,17 @@ class PermissionPoliciesTest extends TestCase
         $this->assertTrue(Gate::forUser($kamtib)->allows('view', $extension));
         $this->assertTrue(Gate::forUser($bk)->allows('view', $extension));
 
-        // create/update/delete: hanya KAMTIB
+        // create/update/delete: hanya KAMTIB (dan tidak boleh untuk izin sakit tidak pulang)
+        $sickNonHomePermission = SantriPermission::factory()->create([
+            'is_sick' => true,
+            'is_home' => false,
+            'regulation_status' => RegulationStatus::AKTIF(),
+            'actual_finished_date' => null,
+        ]);
         $this->assertFalse(Gate::forUser($dok)->allows('create', [PermissionExtension::class, $sickPermission]));
         $this->assertFalse(Gate::forUser($bk)->allows('create', [PermissionExtension::class, $nonSickPermission]));
         $this->assertTrue(Gate::forUser($kamtib)->allows('create', [PermissionExtension::class, $nonSickPermission]));
+        $this->assertFalse(Gate::forUser($kamtib)->allows('create', [PermissionExtension::class, $sickNonHomePermission]));
         $this->assertFalse(Gate::forUser($kamtib)->allows('create', [PermissionExtension::class, $finishedPermission]));
 
         $this->assertFalse(Gate::forUser($dok)->allows('update', $extension));

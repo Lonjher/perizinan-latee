@@ -28,6 +28,10 @@ class PermissionExtensionPolicy
             if ($permission->actual_finished_date !== null || $permission->regulation_status->isTerminal()) {
                 return false;
             }
+
+            if ((bool) $permission->is_sick && ! (bool) $permission->is_home) {
+                return false;
+            }
         }
 
         return true;
