@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\PermissionLetter;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'welcome')->name('home');

@@ -1,11 +1,11 @@
 <?php
 
+use Flux\Flux;
 use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
 use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
-use Livewire\Attributes\Validate;
 use Livewire\Component;
 
 new class extends Component {
@@ -22,12 +22,8 @@ new class extends Component {
 
     public bool $setupComplete = false;
 
-    #[Validate('required|string|size:6', onUpdate: false)]
     public string $code = '';
 
-    /**
-     * Mount the component.
-     */
     public function mount(bool $requiresConfirmation): void
     {
         $this->requiresConfirmation = $requiresConfirmation;
@@ -38,6 +34,7 @@ new class extends Component {
     {
         if (auth()->user()->hasEnabledTwoFactorAuthentication()) {
             $this->dispatch('two-factor-enabled');
+            Flux::modal('two-factor-setup-modal')->close();
 
             return;
         }
@@ -48,73 +45,64 @@ new class extends Component {
         $this->loadSetupData();
     }
 
-    /**
-     * Load the two-factor authentication setup data for the user.
-     */
     private function loadSetupData(): void
     {
         $user = auth()->user()?->fresh();
 
         try {
             if (! $user || ! $user->two_factor_secret) {
-                throw new Exception('Two-factor setup secret is not available.');
+                throw new Exception('Kunci setup 2FA tidak tersedia.');
             }
 
             $this->qrCodeSvg = $user->twoFactorQrCodeSvg();
             $this->manualSetupKey = decrypt($user->two_factor_secret);
         } catch (Exception) {
-            $this->addError('setupData', 'Failed to fetch setup data.');
+            $this->addError('setupData', 'Gagal memuat data setup 2FA. Silakan tutup dan coba kembali.');
 
             $this->reset('qrCodeSvg', 'manualSetupKey');
         }
     }
 
-    /**
-     * Show the two-factor verification step if necessary.
-     */
     public function showVerificationIfNecessary(): void
     {
         if ($this->requiresConfirmation) {
             $this->showVerificationStep = true;
-
             $this->resetErrorBag();
 
             return;
         }
 
         $this->closeModal();
+        Flux::modal('two-factor-setup-modal')->close();
         $this->dispatch('two-factor-enabled');
     }
 
-    /**
-     * Confirm two-factor authentication for the user.
-     */
     public function confirmTwoFactor(ConfirmTwoFactorAuthentication $confirmTwoFactorAuthentication): void
     {
-        $this->validate();
+        $this->validate(
+            ['code' => ['required', 'string', 'size:6']],
+            [
+                'code.required' => 'Masukkan kode OTP 6 digit dari aplikasi autentikator.',
+                'code.size' => 'Kode OTP harus terdiri dari 6 digit angka.',
+            ],
+        );
 
         $confirmTwoFactorAuthentication(auth()->user(), $this->code);
 
         $this->setupComplete = true;
 
         $this->closeModal();
+        Flux::modal('two-factor-setup-modal')->close();
 
         $this->dispatch('two-factor-enabled');
     }
 
-    /**
-     * Reset two-factor verification state.
-     */
     public function resetVerification(): void
     {
         $this->reset('code', 'showVerificationStep');
-
         $this->resetErrorBag();
     }
 
-    /**
-     * Close the two-factor authentication modal.
-     */
     public function closeModal(): void
     {
         $this->reset(
@@ -128,189 +116,189 @@ new class extends Component {
         $this->resetErrorBag();
     }
 
-    /**
-     * Get the current modal configuration state.
-     */
     #[Computed]
     public function modalConfig(): array
     {
         if ($this->setupComplete) {
             return [
-                'title' => __('Two-factor authentication enabled'),
-                'description' => __('Two-factor authentication is now enabled. Scan the QR code or enter the setup key in your authenticator app.'),
-                'buttonText' => __('Close'),
+                'title' => '2FA Berhasil Diaktifkan',
+                'description' => 'Autentikasi dua faktor sudah aktif pada akun Anda.',
+                'buttonText' => 'Tutup',
             ];
         }
 
         if ($this->showVerificationStep) {
             return [
-                'title' => __('Verify authentication code'),
-                'description' => __('Enter the 6-digit code from your authenticator app.'),
-                'buttonText' => __('Continue'),
+                'title' => 'Verifikasi Kode Autentikasi',
+                'description' => 'Masukkan 6 digit kode OTP yang tampil di aplikasi autentikator Anda.',
+                'buttonText' => 'Konfirmasi',
             ];
         }
 
         return [
-            'title' => __('Enable two-factor authentication'),
-            'description' => __('To finish enabling two-factor authentication, scan the QR code or enter the setup key in your authenticator app.'),
-            'buttonText' => __('Continue'),
+            'title' => 'Aktifkan Autentikasi Dua Faktor',
+            'description' => 'Pindai QR code atau masukkan kunci manual ke aplikasi autentikator.',
+            'buttonText' => 'Lanjutkan',
         ];
     }
 }; ?>
 
-<flux:modal
-    name="two-factor-setup-modal"
-    class="max-w-md md:min-w-md"
-    @close="closeModal"
->
-        <div class="space-y-6">
-            <div class="flex flex-col items-center space-y-4">
-                <div class="p-0.5 w-auto rounded-full border border-stone-100 dark:border-stone-600 bg-white dark:bg-stone-800 shadow-sm">
-                    <div class="p-2.5 rounded-full border border-stone-200 dark:border-stone-600 overflow-hidden bg-stone-100 dark:bg-stone-200 relative">
-                        <div class="flex items-stretch absolute inset-0 w-full h-full divide-x [&>div]:flex-1 divide-stone-200 dark:divide-stone-300 justify-around opacity-50">
-                            @for ($i = 1; $i <= 5; $i++)
-                                <div></div>
-                            @endfor
-                        </div>
-
-                        <div class="flex flex-col items-stretch absolute w-full h-full divide-y [&>div]:flex-1 inset-0 divide-stone-200 dark:divide-stone-300 justify-around opacity-50">
-                            @for ($i = 1; $i <= 5; $i++)
-                                <div></div>
-                            @endfor
-                        </div>
-
-                        <flux:icon.qr-code class="relative z-20 dark:text-accent-foreground"/>
-                    </div>
+<div>
+    <flux:modal
+        name="two-factor-setup-modal"
+        class="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white p-0! dark:border-slate-700 dark:bg-slate-900"
+        @close="closeModal"
+    >
+        {{-- Header Gradien --}}
+        <div class="bg-gradient-to-r from-brand-700 to-teal-600 px-5 py-4 text-white">
+            <div class="flex items-center gap-3">
+                <div class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-white/20 ring-1 ring-white/25">
+                    @if ($showVerificationStep)
+                        <flux:icon.shield-check class="size-4 text-white" />
+                    @else
+                        <flux:icon.qr-code class="size-4 text-white" />
+                    @endif
                 </div>
-
-                <div class="space-y-2 text-center">
-                    <flux:heading size="lg">{{ $this->modalConfig['title'] }}</flux:heading>
-                    <flux:text>{{ $this->modalConfig['description'] }}</flux:text>
+                <div class="min-w-0">
+                    <h3 class="text-sm font-bold leading-tight">{{ $this->modalConfig['title'] }}</h3>
+                    <p class="mt-0.5 text-[11px] leading-snug text-white/85">{{ $this->modalConfig['description'] }}</p>
                 </div>
             </div>
+        </div>
 
+        {{-- Body --}}
+        <div class="space-y-5 p-5 text-xs">
             @if ($showVerificationStep)
-                <div class="space-y-6">
-                    <div
-                        class="flex flex-col items-center space-y-3 justify-center"
-                        x-data
-                        x-init="$nextTick(() => $el.querySelector('input')?.focus())"
+                <div
+                    class="flex flex-col items-center space-y-3"
+                    x-data
+                    x-init="$nextTick(() => $el.querySelector('input')?.focus())"
+                >
+                    <flux:otp
+                        name="code"
+                        wire:model="code"
+                        length="6"
+                        label="Kode OTP"
+                        label:sr-only
+                        class="mx-auto"
+                    />
+
+                    @error('code')
+                        <p class="text-center text-[11.5px] font-medium text-rose-600 dark:text-rose-400">{{ $message }}</p>
+                    @enderror
+                </div>
+
+                <div class="flex items-center gap-2.5 pt-1">
+                    <flux:button
+                        variant="outline"
+                        size="sm"
+                        class="flex-1 cursor-pointer"
+                        wire:click="resetVerification"
                     >
-                        <flux:otp
-                            name="code"
-                            wire:model="code"
-                            length="6"
-                            label="OTP Code"
-                            label:sr-only
-                            class="mx-auto"
-                        />
-                    </div>
+                        Kembali
+                    </flux:button>
 
-                    <div class="flex items-center space-x-3">
-                        <flux:button
-                            variant="outline"
-                            class="flex-1"
-                            wire:click="resetVerification"
-                        >
-                            {{ __('Back') }}
-                        </flux:button>
-
-                        <flux:button
-                            variant="primary"
-                            class="flex-1"
-                            wire:click="confirmTwoFactor"
-                            x-bind:disabled="$wire.code.length < 6"
-                        >
-                            {{ __('Confirm') }}
-                        </flux:button>
-                    </div>
+                    <flux:button
+                        variant="primary"
+                        size="sm"
+                        class="flex-1 cursor-pointer bg-brand-700! text-white! hover:bg-brand-800! dark:bg-brand-400! dark:text-brand-950! dark:hover:bg-brand-300!"
+                        wire:click="confirmTwoFactor"
+                        wire:loading.attr="disabled"
+                        wire:target="confirmTwoFactor"
+                        x-bind:disabled="$wire.code.length < 6"
+                    >
+                        <span wire:loading.remove wire:target="confirmTwoFactor">Konfirmasi</span>
+                        <span wire:loading wire:target="confirmTwoFactor">Memverifikasi…</span>
+                    </flux:button>
                 </div>
             @else
                 @error('setupData')
-                    <flux:callout variant="danger" icon="x-circle" heading="{{ $message }}"/>
+                    <flux:callout variant="danger" icon="x-circle" :heading="$message" />
                 @enderror
 
+                {{-- Frame QR Code (latar putih solid agar selalu terbaca oleh scanner) --}}
                 <div class="flex justify-center">
-                    <div class="relative w-64 overflow-hidden border rounded-lg border-stone-200 dark:border-stone-700 aspect-square">
+                    <div class="relative flex aspect-square w-60 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700">
                         @empty($qrCodeSvg)
-                            <div class="absolute inset-0 flex items-center justify-center bg-white dark:bg-stone-700 animate-pulse">
-                                <flux:icon.loading/>
+                            <div class="flex flex-col items-center gap-2 text-slate-400">
+                                <flux:icon.loading />
+                                <span class="text-[11px]">Menyiapkan QR code…</span>
                             </div>
                         @else
-                            <div x-data class="flex items-center justify-center h-full p-4">
-                                <div
-                                    class="bg-white p-3 rounded"
-                                    :style="($flux.appearance === 'dark' || ($flux.appearance === 'system' && $flux.dark)) ? 'filter: invert(1) brightness(1.5)' : ''"
-                                >
-                                    {!! $qrCodeSvg !!}
-                                </div>
+                            <div class="flex h-full w-full items-center justify-center [&>svg]:h-full [&>svg]:w-full">
+                                {!! $qrCodeSvg !!}
                             </div>
                         @endempty
                     </div>
                 </div>
 
-                <div>
-                    <flux:button
-                        :disabled="$errors->has('setupData')"
-                        variant="primary"
-                        class="w-full"
-                        wire:click="showVerificationIfNecessary"
-                    >
-                        {{ $this->modalConfig['buttonText'] }}
-                    </flux:button>
-                </div>
-
-                <div class="space-y-4">
-                    <div class="relative flex items-center justify-center w-full">
-                        <div class="absolute inset-0 w-full h-px top-1/2 bg-stone-200 dark:bg-stone-600"></div>
-                        <span class="relative px-2 text-sm bg-white dark:bg-stone-800 text-stone-600 dark:text-stone-400">
-                            {{ __('or, enter the code manually') }}
+                {{-- Pemisah & Kunci Manual --}}
+                <div class="space-y-2.5">
+                    <div class="flex items-center gap-3">
+                        <span class="h-px flex-1 bg-slate-200 dark:bg-slate-800"></span>
+                        <span class="text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+                            atau masukkan kunci secara manual
                         </span>
+                        <span class="h-px flex-1 bg-slate-200 dark:bg-slate-800"></span>
                     </div>
 
                     <div
-                        class="flex items-center space-x-2"
                         x-data="{
                             copied: false,
-                            async copy() {
+                            async copy(key) {
                                 try {
-                                    await navigator.clipboard.writeText('{{ $manualSetupKey }}');
-                                    this.copied = true;
-                                    setTimeout(() => this.copied = false, 1500);
-                                } catch (e) {
-                                    console.warn('Could not copy to clipboard');
+                                    await navigator.clipboard.writeText(key);
+                                } catch (_) {
+                                    const input = document.createElement('textarea');
+                                    input.value = key;
+                                    document.body.appendChild(input);
+                                    input.select();
+                                    document.execCommand('copy');
+                                    document.body.removeChild(input);
                                 }
+                                this.copied = true;
+                                setTimeout(() => { this.copied = false; }, 1600);
                             }
                         }"
                     >
-                        <div class="flex items-stretch w-full border rounded-xl dark:border-stone-700">
+                        <div class="flex items-stretch overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/60">
                             @empty($manualSetupKey)
-                                <div class="flex items-center justify-center w-full p-3 bg-stone-100 dark:bg-stone-700">
-                                    <flux:icon.loading variant="mini"/>
+                                <div class="flex w-full items-center justify-center p-3 text-slate-400">
+                                    <flux:icon.loading variant="mini" />
                                 </div>
                             @else
                                 <input
                                     type="text"
                                     readonly
                                     value="{{ $manualSetupKey }}"
-                                    class="w-full p-3 bg-transparent outline-none text-stone-900 dark:text-stone-100"
+                                    aria-label="Kunci setup manual 2FA"
+                                    class="min-w-0 flex-1 bg-transparent px-3 py-2.5 font-mono text-xs tracking-wider text-slate-800 outline-none dark:text-slate-100"
                                 />
 
                                 <button
-                                    @click="copy()"
-                                    class="px-3 transition-colors border-l cursor-pointer border-stone-200 dark:border-stone-600"
+                                    type="button"
+                                    @click="copy(@js($manualSetupKey))"
+                                    aria-label="Salin kunci setup"
+                                    class="flex cursor-pointer items-center gap-1 border-l border-slate-200 bg-white px-3 text-[11px] font-medium text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                                 >
-                                    <flux:icon.document-duplicate x-show="!copied" variant="outline"></flux:icon>
-                                    <flux:icon.check
-                                        x-show="copied"
-                                        variant="solid"
-                                        class="text-green-500"
-                                    ></flux:icon>
+                                    <flux:icon.document-duplicate x-show="!copied" variant="outline" class="size-4" />
+                                    <flux:icon.check x-show="copied" x-cloak variant="solid" class="size-4 text-emerald-500" />
                                 </button>
                             @endempty
                         </div>
                     </div>
                 </div>
+
+                <flux:button
+                    :disabled="$errors->has('setupData') || blank($manualSetupKey)"
+                    variant="primary"
+                    size="sm"
+                    class="w-full cursor-pointer bg-brand-700! text-white! hover:bg-brand-800! dark:bg-brand-400! dark:text-brand-950! dark:hover:bg-brand-300!"
+                    wire:click="showVerificationIfNecessary"
+                >
+                    {{ $this->modalConfig['buttonText'] }}
+                </flux:button>
             @endif
         </div>
-</flux:modal>
+    </flux:modal>
+</div>
