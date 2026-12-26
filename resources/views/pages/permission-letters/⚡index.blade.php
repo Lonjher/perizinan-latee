@@ -2,6 +2,7 @@
 
 use App\Models\FormalInstitution;
 use App\Models\PermissionLetter;
+use App\Services\PermissionLetterService;
 use Flux\Flux;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
@@ -20,6 +21,23 @@ new #[Title('Surat Izin Santri')]
     public string $institutionFilter = '';
 
     public string $statusFilter = ''; // '' | 'valid' | 'revoked'
+
+    // Properti modal Export (multi-sekolah dengan antrean chunk)
+    public bool $showExportModal = false;
+
+    /** @var array<int, string|int> */
+    public array $exportInstitutionIds = [];
+
+    /** @var array<int, int> */
+    public array $exportQueue = [];
+
+    public int $exportTotalQueue = 0;
+
+    public int $exportDoneCount = 0;
+
+    public string $exportEffectiveDate = '';
+
+    public string $exportFormat = 'pdf'; // 'pdf' | 'excel'
 
     public function updatedSearch(): void
     {
@@ -47,6 +65,135 @@ new #[Title('Surat Izin Santri')]
     {
         unset($this->letters);
         unset($this->stats);
+    }
+
+    public function generateToday(PermissionLetterService $service): void
+    {
+        $summary = $service->issueActiveLetters();
+
+        $variant = $summary['created'] > 0 ? 'success' : 'warning';
+        $text = "{$summary['created']} surat dibuat, {$summary['skipped']} dilewati (sudah ada)"
+            . ($summary['missing_institution'] > 0 ? ", {$summary['missing_institution']} santri belum punya sekolah." : '.');
+
+        Flux::toast(text: $text, variant: $variant);
+        unset($this->letters);
+        unset($this->stats);
+    }
+
+    public function openExportModal(): void
+    {
+        $this->resetValidation(['exportInstitutionIds', 'exportEffectiveDate', 'exportFormat']);
+        $this->exportInstitutionIds = $this->institutionFilter !== '' ? [$this->institutionFilter] : [];
+        $this->exportQueue = [];
+        $this->exportTotalQueue = 0;
+        $this->exportDoneCount = 0;
+        $this->exportEffectiveDate = now()->toDateString();
+        $this->exportFormat = 'pdf';
+        $this->showExportModal = true;
+        unset($this->exportMatchingCount);
+        unset($this->exportCountsByInstitution);
+    }
+
+    public function toggleAllExportInstitutions(): void
+    {
+        $allIds = $this->institutions->pluck('id')->map(fn ($id) => (string) $id)->all();
+
+        $this->exportInstitutionIds = count($this->exportInstitutionIds) === count($allIds)
+            ? []
+            : $allIds;
+    }
+
+    #[Computed]
+    public function exportCountsByInstitution(): array
+    {
+        if ($this->exportEffectiveDate === '') {
+            return [];
+        }
+
+        return PermissionLetter::query()
+            ->selectRaw('formal_institution_id, COUNT(*) as total')
+            ->whereDate('effective_date', $this->exportEffectiveDate)
+            ->where('status', true)
+            ->groupBy('formal_institution_id')
+            ->pluck('total', 'formal_institution_id')
+            ->all();
+    }
+
+    #[Computed]
+    public function exportMatchingCount(): int
+    {
+        if (empty($this->exportInstitutionIds) || $this->exportEffectiveDate === '') {
+            return 0;
+        }
+
+        return PermissionLetter::query()
+            ->whereIn('formal_institution_id', $this->exportInstitutionIds)
+            ->whereDate('effective_date', $this->exportEffectiveDate)
+            ->where('status', true)
+            ->count();
+    }
+
+    public function startExport(PermissionLetterService $service)
+    {
+        $this->validate([
+            'exportInstitutionIds' => ['required', 'array', 'min:1'],
+            'exportInstitutionIds.*' => ['integer', 'exists:formal_institutions,id'],
+            'exportEffectiveDate' => ['required', 'date'],
+            'exportFormat' => ['required', 'in:pdf,excel'],
+        ], [
+            'exportInstitutionIds.required' => 'Pilih minimal satu sekolah formal.',
+            'exportInstitutionIds.min' => 'Pilih minimal satu sekolah formal.',
+        ]);
+
+        // Hanya antrekan sekolah yang benar-benar punya surat valid pada tanggal tersebut
+        $this->exportQueue = PermissionLetter::query()
+            ->whereIn('formal_institution_id', $this->exportInstitutionIds)
+            ->whereDate('effective_date', $this->exportEffectiveDate)
+            ->where('status', true)
+            ->distinct()
+            ->pluck('formal_institution_id')
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all();
+
+        if (empty($this->exportQueue)) {
+            $this->addError('exportInstitutionIds', 'Tidak ada surat izin valid untuk sekolah dan tanggal yang dipilih.');
+            return null;
+        }
+
+        $this->exportTotalQueue = count($this->exportQueue);
+        $this->exportDoneCount = 0;
+
+        return $this->processNextExport($service);
+    }
+
+    public function processNextExport(PermissionLetterService $service)
+    {
+        if (empty($this->exportQueue)) {
+            $this->showExportModal = false;
+            unset($this->letters);
+            unset($this->stats);
+            Flux::toast(text: "{$this->exportDoneCount} file berhasil diunduh.", variant: 'success');
+            return null;
+        }
+
+        $institutionId = (int) array_shift($this->exportQueue);
+        $this->exportDoneCount++;
+
+        $response = $this->exportFormat === 'pdf'
+            ? $service->exportPdf($institutionId, $this->exportEffectiveDate)
+            : $service->exportExcel($institutionId, $this->exportEffectiveDate);
+
+        if (! empty($this->exportQueue)) {
+            $this->dispatch('trigger-next-export');
+        } else {
+            $this->showExportModal = false;
+            unset($this->letters);
+            unset($this->stats);
+            Flux::toast(text: "{$this->exportDoneCount} file berhasil diunduh.", variant: 'success');
+        }
+
+        return $response;
     }
 
     public function delete(int $id): void
@@ -105,19 +252,6 @@ new #[Title('Surat Izin Santri')]
             ->latest()
             ->paginate(10);
     }
-
-    public function generateToday(\App\Services\PermissionLetterService $service): void
-    {
-        $summary = $service->issueActiveLetters();
-
-        $variant = $summary['created'] > 0 ? 'success' : 'warning';
-        $text = "{$summary['created']} surat dibuat, {$summary['skipped']} dilewati (sudah ada)"
-            . ($summary['missing_institution'] > 0 ? ", {$summary['missing_institution']} santri belum punya sekolah." : '.');
-
-        Flux::toast(text: $text, variant: $variant);
-        unset($this->letters);
-        unset($this->stats);
-    }
 };
 ?>
 
@@ -152,7 +286,7 @@ new #[Title('Surat Izin Santri')]
                         Surat Izin Santri
                     </h2>
                     <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                        Kelola penerbitan surat izin lembaga formal, token verifikasi QR, serta riwayat cetak (Admin & BK).
+                        Kelola penerbitan otomatis surat izin lembaga formal, token verifikasi QR, serta export PDF/Excel (Admin & BK).
                     </p>
                 </div>
             </div>
@@ -206,17 +340,21 @@ new #[Title('Surat Izin Santri')]
             @endif
         </div>
 
-        <div class="shrink-0">
-            <div class="shrink-0 flex flex-wrap items-center gap-2">
-                <flux:button variant="primary" size="sm" icon="bolt"
-                    wire:click="generateToday"
-                    wire:loading.attr="disabled"
-                    wire:target="generateToday"
-                    class="w-full sm:w-auto !bg-sky-600 hover:!bg-sky-700 dark:!bg-sky-500 dark:hover:!bg-sky-400 shadow-sm shadow-sky-500/20">
-                    <span wire:loading.remove wire:target="generateToday">Buat Otomatis (Hari Ini)</span>
-                    <span wire:loading wire:target="generateToday">Memproses...</span>
-                </flux:button>
-            </div>
+        <div class="shrink-0 flex flex-wrap items-center gap-2">
+            <flux:button variant="outline" size="sm" icon="arrow-down-tray"
+                wire:click="openExportModal"
+                class="w-full sm:w-auto">
+                Export
+            </flux:button>
+
+            <flux:button variant="primary" size="sm" icon="bolt"
+                wire:click="generateToday"
+                wire:loading.attr="disabled"
+                wire:target="generateToday"
+                class="w-full sm:w-auto !bg-sky-600 hover:!bg-sky-700 dark:!bg-sky-500 dark:hover:!bg-sky-400 shadow-sm shadow-sky-500/20">
+                <span wire:loading.remove wire:target="generateToday">Buat Otomatis (Hari Ini)</span>
+                <span wire:loading wire:target="generateToday">Memproses...</span>
+            </flux:button>
         </div>
     </div>
 
@@ -339,6 +477,126 @@ new #[Title('Surat Izin Santri')]
                 {{ $this->letters->links() }}
             </div>
         @endif
+    </div>
+
+    {{-- Modal Export (Multi-Sekolah + Antrean) --}}
+    <div x-data x-on:trigger-next-export.window="setTimeout(() => $wire.processNextExport(), 600)">
+        <flux:modal wire:model="showExportModal" class="w-full max-w-md !p-0 overflow-hidden rounded-3xl">
+            <div class="bg-gradient-to-r from-emerald-600 to-sky-500 px-4 py-2.5">
+                <div class="flex items-center gap-2">
+                    <div class="w-7 h-7 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+                        <flux:icon.arrow-down-tray class="size-3.5 text-white" />
+                    </div>
+                    <div>
+                        <h3 class="text-[12.5px] font-semibold text-white leading-tight">Export Surat Izin</h3>
+                        <p class="text-[10px] text-white/75 mt-0.5 leading-tight">Pilih satu atau beberapa sekolah formal</p>
+                    </div>
+                </div>
+            </div>
+
+            <form wire:submit="startExport">
+                <div class="px-4 sm:px-5 py-3.5 space-y-3.5 text-xs">
+                    <flux:input type="date" wire:model.live="exportEffectiveDate" label="Tanggal Berlaku Surat" required size="sm" />
+
+                    <div class="space-y-1.5">
+                        <div class="flex items-center justify-between">
+                            <label class="block text-xs font-medium text-slate-700 dark:text-zinc-300">
+                                Sekolah Formal
+                                <span class="text-slate-400 font-normal">({{ count($exportInstitutionIds) }} dipilih)</span>
+                            </label>
+                            <button type="button" wire:click="toggleAllExportInstitutions"
+                                class="text-[10px] font-semibold text-sky-600 hover:text-sky-700 dark:text-sky-400">
+                                {{ count($exportInstitutionIds) === $this->institutions->count() && $this->institutions->isNotEmpty() ? 'Hapus Semua' : 'Pilih Semua' }}
+                            </button>
+                        </div>
+
+                        <div class="max-h-44 overflow-y-auto rounded-xl border border-slate-200 dark:border-zinc-700 divide-y divide-slate-100 dark:divide-zinc-800">
+                            @foreach ($this->institutions as $institution)
+                                @php
+                                    $countForSchool = (int) ($this->exportCountsByInstitution[$institution->id] ?? 0);
+                                @endphp
+                                <label wire:key="export-inst-{{ $institution->id }}"
+                                    class="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 hover:bg-slate-50 dark:hover:bg-zinc-800/60 transition">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <input type="checkbox"
+                                            wire:model.live="exportInstitutionIds"
+                                            value="{{ $institution->id }}"
+                                            class="rounded border-slate-300 text-sky-600 focus:ring-sky-500 dark:border-zinc-600 dark:bg-zinc-800" />
+                                        <span class="truncate text-slate-800 dark:text-zinc-200">
+                                            {{ $institution->name }}
+                                        </span>
+                                    </div>
+                                    <flux:badge size="sm" :color="$countForSchool > 0 ? 'sky' : 'zinc'" class="shrink-0">
+                                        {{ $countForSchool }}
+                                    </flux:badge>
+                                </label>
+                            @endforeach
+                        </div>
+
+                        @error('exportInstitutionIds')
+                            <p class="text-[11px] font-medium text-rose-600 dark:text-rose-400">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <label class="block text-xs font-medium text-slate-700 dark:text-zinc-300">Format Export</label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <label class="flex cursor-pointer items-center gap-2 rounded-xl border p-2.5 transition {{ $exportFormat === 'pdf' ? 'border-rose-400 bg-rose-50/70 dark:border-rose-700 dark:bg-rose-950/30' : 'border-slate-200 dark:border-zinc-700' }}">
+                                <input type="radio" wire:model.live="exportFormat" value="pdf" class="sr-only" />
+                                <flux:icon.document-text class="size-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                                <div>
+                                    <div class="font-semibold text-slate-900 dark:text-white">PDF</div>
+                                    <div class="text-[10px] text-slate-500 dark:text-zinc-400">1 hal / santri</div>
+                                </div>
+                            </label>
+
+                            <label class="flex cursor-pointer items-center gap-2 rounded-xl border p-2.5 transition {{ $exportFormat === 'excel' ? 'border-emerald-400 bg-emerald-50/70 dark:border-emerald-700 dark:bg-emerald-950/30' : 'border-slate-200 dark:border-zinc-700' }}">
+                                <input type="radio" wire:model.live="exportFormat" value="excel" class="sr-only" />
+                                <flux:icon.table-cells class="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <div>
+                                    <div class="font-semibold text-slate-900 dark:text-white">Excel</div>
+                                    <div class="text-[10px] text-slate-500 dark:text-zinc-400">1 baris / santri</div>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+
+                    @if (!empty($exportInstitutionIds) && $exportEffectiveDate !== '')
+                        <div class="rounded-xl border px-3 py-2 text-[11px] {{ $this->exportMatchingCount > 0 ? 'border-sky-200 bg-sky-50/70 text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200' : 'border-amber-200 bg-amber-50/70 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200' }}">
+                            @if ($this->exportMatchingCount > 0)
+                                Ditemukan <strong>{{ $this->exportMatchingCount }} surat izin valid</strong>
+                                @if (count($exportInstitutionIds) > 1)
+                                    dari <strong>{{ count($exportInstitutionIds) }} sekolah</strong> — akan diunduh berurutan (1 file per sekolah).
+                                @else
+                                    ({{ $exportFormat === 'pdf' ? $this->exportMatchingCount . ' halaman PDF' : $this->exportMatchingCount . ' baris Excel' }}).
+                                @endif
+                            @else
+                                Belum ada surat izin valid untuk sekolah dan tanggal yang dipilih.
+                            @endif
+                        </div>
+                    @endif
+
+                    @if ($exportTotalQueue > 0 && !empty($exportQueue))
+                        <div class="rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2 text-[11px] text-sky-800 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-200">
+                            Mengunduh file <strong>{{ $exportDoneCount }}</strong> dari <strong>{{ $exportTotalQueue }}</strong> sekolah...
+                        </div>
+                    @endif
+                </div>
+
+                <div class="flex items-center justify-end gap-2 px-4 sm:px-5 py-2.5 border-t border-slate-200 dark:border-zinc-700 bg-slate-50/50 dark:bg-zinc-900/50">
+                    <button type="button" wire:click="$set('showExportModal', false)"
+                        class="px-4 py-1.5 text-[11px] font-medium rounded-full text-slate-700 dark:text-zinc-300 bg-white dark:bg-zinc-800 border border-slate-300 dark:border-zinc-600 hover:bg-slate-50 transition">
+                        Batal
+                    </button>
+                    <button type="submit" wire:loading.attr="disabled" wire:target="startExport,processNextExport"
+                        class="inline-flex items-center gap-1.5 px-4 py-1.5 text-[11px] font-medium rounded-full text-white bg-sky-600 hover:bg-sky-700 disabled:opacity-60 transition">
+                        <flux:icon.arrow-down-tray class="size-3.5" />
+                        <span wire:loading.remove wire:target="startExport,processNextExport">Export {{ strtoupper($exportFormat) }}</span>
+                        <span wire:loading wire:target="startExport,processNextExport">Memproses...</span>
+                    </button>
+                </div>
+            </form>
+        </flux:modal>
     </div>
 
     <livewire:permission-letters.edit />
