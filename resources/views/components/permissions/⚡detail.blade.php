@@ -14,6 +14,8 @@ new class extends Component {
 
     public string $rejection_excuse = '';
 
+    public ?string $last_date = null;
+
     public function load(int $id): void
     {
         $this->resetErrorBag();
@@ -21,6 +23,7 @@ new class extends Component {
         $this->permissionId = $id;
         unset($this->permission);
         unset($this->extensions);
+        $this->last_date = $this->permission?->last_date?->toDateString();
     }
 
     #[On('extension-saved')]
@@ -66,10 +69,32 @@ new class extends Component {
     public function approve(): void
     {
         $permission = SantriPermission::query()->findOrFail($this->permissionId);
-        $permission->update([
+        $this->authorize('verify', $permission);
+
+        $updatePayload = [
             'regulation_status' => RegulationStatus::AKTIF(),
             'rejection_excuse' => null,
-        ]);
+        ];
+
+        if ($permission->last_date === null) {
+            $minDate = $permission->start_date?->toDateString();
+            $rules = ['required', 'date'];
+            if ($minDate !== null) {
+                $rules[] = 'after_or_equal:' . $minDate;
+            }
+
+            $this->validate([
+                'last_date' => $rules,
+            ], [
+                'last_date.required' => 'Tanggal akhir/selesai wajib diisi sebelum menyetujui perizinan.',
+                'last_date.after_or_equal' => 'Tanggal akhir tidak boleh lebih awal dari tanggal mulai.',
+            ]);
+
+            $updatePayload['last_date'] = $this->last_date;
+            $updatePayload['effective_end_date'] = $this->last_date;
+        }
+
+        $permission->update($updatePayload);
 
         Flux::toast(text: 'Perizinan santri disetujui.', variant: 'success');
         $this->dispatch('permission-saved');
@@ -78,13 +103,15 @@ new class extends Component {
 
     public function reject(): void
     {
+        $permission = SantriPermission::query()->findOrFail($this->permissionId);
+        $this->authorize('verify', $permission);
+
         $this->validate([
             'rejection_excuse' => ['required', 'string', 'max:255'],
         ], [
             'rejection_excuse.required' => 'Alasan penolakan wajib diisi.',
         ]);
 
-        $permission = SantriPermission::query()->findOrFail($this->permissionId);
         $permission->update([
             'regulation_status' => RegulationStatus::DITOLAK(),
             'rejection_excuse' => $this->rejection_excuse,
@@ -232,17 +259,21 @@ new class extends Component {
                                         </div>
                                     @endif
                                     <div class="flex justify-between py-2 gap-3">
-                                        <dt class="text-slate-500 dark:text-zinc-400">Periode</dt>
+                                        <dt class="text-slate-500 dark:text-zinc-400">Tanggal Awal</dt>
+                                        <dd class="font-medium text-slate-900 dark:text-white">
+                                            {{ $p->start_date?->format('d/m/Y') ?? '—' }}
+                                        </dd>
+                                    </div>
+                                    <div class="flex justify-between py-2 gap-3">
+                                        <dt class="text-slate-500 dark:text-zinc-400">Tanggal Akhir</dt>
                                         <dd class="text-right">
-                                            <div class="font-medium text-slate-900 dark:text-white">
-                                                {{ $p->start_date?->format('d/m/Y') ?? '—' }}
-                                                @if ($effectiveEndDate)
-                                                    s.d.
-                                                    <span class="{{ $extensionCount > 0 ? 'font-semibold text-indigo-600 dark:text-indigo-400' : '' }}">
-                                                        {{ $effectiveEndDate->format('d/m/Y') }}
-                                                    </span>
-                                                @endif
-                                            </div>
+                                            @if ($effectiveEndDate)
+                                                <div class="font-medium {{ $extensionCount > 0 ? 'font-semibold text-indigo-600 dark:text-indigo-400' : 'text-slate-900 dark:text-white' }}">
+                                                    {{ $effectiveEndDate->format('d/m/Y') }}
+                                                </div>
+                                            @else
+                                                <span class="font-medium text-rose-600 dark:text-rose-400">Belum diisi</span>
+                                            @endif
                                             @if ($extensionCount > 0 && $p->last_date)
                                                 <div class="mt-0.5 text-[10px] text-slate-400">
                                                     Batas awal: <span class="line-through">{{ $p->last_date->format('d/m/Y') }}</span>
@@ -252,8 +283,8 @@ new class extends Component {
                                     </div>
                                     @if ($p->tp_to_p_date)
                                         <div class="flex justify-between py-2 gap-3">
-                                            <dt class="text-slate-500 dark:text-zinc-400">Kembali ke Pondok</dt>
-                                            <dd class="font-medium text-slate-900 dark:text-white">{{ $p->tp_to_p_date->format('d/m/Y') }}</dd>
+                                            <dt class="text-slate-500 dark:text-zinc-400">Dialihkan ke Pulang (TP → P)</dt>
+                                            <dd class="font-medium text-amber-600 dark:text-amber-400">{{ $p->tp_to_p_date->format('d/m/Y') }}</dd>
                                         </div>
                                     @endif
                                     @if ($p->note_necessity)
@@ -346,6 +377,18 @@ new class extends Component {
                                     @endforelse
                                 </div>
 
+                                @if ($statusEnum?->equals(RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()) && $p->last_date === null)
+                                    @can('verify', $p)
+                                        <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-900/50 dark:bg-amber-950/30">
+                                            <p class="mb-2 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                                                Tanggal akhir belum diisi oleh DOK. Wajib diisi sebelum menyetujui perizinan.
+                                            </p>
+                                            <flux:input type="date" wire:model="last_date" label="Tanggal Akhir / Selesai"
+                                                :min="$p->start_date?->toDateString()" required size="sm" />
+                                        </div>
+                                    @endcan
+                                @endif
+
                                 <div x-show="showReject" x-cloak class="pt-1">
                                     <flux:input wire:model="rejection_excuse" label="Alasan Penolakan" placeholder="Wajib diisi..." size="sm" />
                                 </div>
@@ -361,29 +404,33 @@ new class extends Component {
                     </button>
 
                     @if ($statusEnum?->equals(RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()))
-                        <button type="button" x-show="!showReject" @click="showReject = true"
-                            class="px-4 py-1.5 text-[11px] font-medium rounded-full text-white bg-rose-600 hover:bg-rose-700 transition">
-                            Tolak
-                        </button>
-                        <button type="button" x-show="showReject" x-cloak wire:click="reject" wire:loading.attr="disabled"
-                            class="px-4 py-1.5 text-[11px] font-medium rounded-full text-white bg-rose-600 hover:bg-rose-700 transition">
-                            Konfirmasi Tolak
-                        </button>
-                        <button type="button" x-show="!showReject" wire:click="approve" wire:loading.attr="disabled"
-                            class="px-4 py-1.5 text-[11px] font-medium rounded-full text-white bg-emerald-600 hover:bg-emerald-700 transition">
-                            Setujui
-                        </button>
+                        @can('verify', $p)
+                            <button type="button" x-show="!showReject" @click="showReject = true"
+                                class="px-4 py-1.5 text-[11px] font-medium rounded-full text-white bg-rose-600 hover:bg-rose-700 transition">
+                                Tolak
+                            </button>
+                            <button type="button" x-show="showReject" x-cloak wire:click="reject" wire:loading.attr="disabled"
+                                class="px-4 py-1.5 text-[11px] font-medium rounded-full text-white bg-rose-600 hover:bg-rose-700 transition">
+                                Konfirmasi Tolak
+                            </button>
+                            <button type="button" x-show="!showReject" wire:click="approve" wire:loading.attr="disabled"
+                                class="px-4 py-1.5 text-[11px] font-medium rounded-full text-white bg-emerald-600 hover:bg-emerald-700 transition">
+                                Setujui
+                            </button>
+                        @endcan
                     @endif
 
                     @if ($statusEnum?->equals(RegulationStatus::AKTIF()))
-                        <button type="button"
-                            x-on:click="$dispatch('open-create-extension', { permissionId: {{ $permissionId }} })"
-                            class="inline-flex items-center gap-1.5 px-4 py-1.5 text-[11px] font-medium rounded-full
-                                text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50
-                                border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition">
-                            <flux:icon.calendar-days class="size-3.5" />
-                            Perpanjang Izin
-                        </button>
+                        @can('create', [\App\Models\PermissionExtension::class, $p])
+                            <button type="button"
+                                x-on:click="$dispatch('open-create-extension', { permissionId: {{ $permissionId }} })"
+                                class="inline-flex items-center gap-1.5 px-4 py-1.5 text-[11px] font-medium rounded-full
+                                    text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50
+                                    border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition">
+                                <flux:icon.calendar-days class="size-3.5" />
+                                Perpanjang Izin
+                            </button>
+                        @endcan
                     @endif
                 </div>
             </div>

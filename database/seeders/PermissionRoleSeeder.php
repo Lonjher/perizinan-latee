@@ -61,6 +61,7 @@ class PermissionRoleSeeder extends Seeder
             'permissions.create', // Dibatasi policy hanya is_sick = true
             'permissions.update', // Dibatasi policy hanya is_sick = true
             'permissions.finish', // Dibatasi policy hanya is_sick = true
+            'permissions.delete', // Dibatasi policy hanya is_sick = true
             'permission-extensions.view',
             'permission-letters.view',
             'violations.view',

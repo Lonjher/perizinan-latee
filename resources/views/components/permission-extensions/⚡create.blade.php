@@ -109,6 +109,7 @@ new class extends Component {
             }
 
             $permission = SantriPermission::query()->findOrFail($this->permissionId);
+            $this->authorize('create', [\App\Models\PermissionExtension::class, $permission]);
             $this->form->store($permission, $service);
 
             Flux::toast(text: 'Perpanjangan izin santri berhasil disimpan.', variant: 'success');

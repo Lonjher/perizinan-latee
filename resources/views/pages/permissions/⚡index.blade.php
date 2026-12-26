@@ -60,6 +60,7 @@ new #[Title('Perizinan Santri')]
     public function delete(int $id): void
     {
         $permission = SantriPermission::query()->findOrFail($id);
+        $this->authorize('delete', $permission);
         $permission->delete();
 
         Flux::toast(text: 'Data perizinan santri berhasil dihapus.', variant: 'success');
@@ -367,8 +368,8 @@ new #[Title('Perizinan Santri')]
                                 @endif
 
                                 @if ($permission->tp_to_p_date)
-                                    <div class="mt-0.5 text-[10px] text-emerald-600 dark:text-emerald-400">
-                                        Kembali: {{ $permission->tp_to_p_date->format('d/m/Y') }}
+                                    <div class="mt-0.5 inline-flex items-center gap-1 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                                        <span>Dialihkan TP → P: {{ $permission->tp_to_p_date->format('d/m/Y') }}</span>
                                     </div>
                                 @endif
                             </td>
@@ -380,34 +381,42 @@ new #[Title('Perizinan Santri')]
                             </td>
 
                             <td class="px-2 sm:px-3 py-2 text-right" @click.stop>
-                                <flux:dropdown position="bottom" align="end">
-                                    <flux:button size="xs" variant="ghost" icon="ellipsis-horizontal" class="!p-1 rounded-full text-slate-400
-                                                    hover:bg-slate-100 hover:text-slate-600
-                                                    dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-300
-                                                    hover:scale-110 active:scale-95
-                                                    opacity-70 group-hover:opacity-100 transition-all duration-150" />
+                                @canany(['update', 'finish', 'delete'], $permission)
+                                    <flux:dropdown position="bottom" align="end">
+                                        <flux:button size="xs" variant="ghost" icon="ellipsis-horizontal" class="!p-1 rounded-full text-slate-400
+                                                        hover:bg-slate-100 hover:text-slate-600
+                                                        dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-300
+                                                        hover:scale-110 active:scale-95
+                                                        opacity-70 group-hover:opacity-100 transition-all duration-150" />
 
-                                    <flux:menu>
-                                        <flux:menu.item icon="pencil-square" x-data
-                                            x-on:click="$dispatch('open-edit-permission', { id: {{ $permission->id }} })">
-                                            Ubah
-                                        </flux:menu.item>
-                                        @can('finish', $permission)
-                                            <flux:menu.item icon="check-circle" x-data
-                                                x-on:click="$dispatch('open-finish-permission', { id: {{ $permission->id }} })">
-                                                Selesaikan Izin
-                                            </flux:menu.item>
-                                        @endcan
+                                        <flux:menu>
+                                            @can('update', $permission)
+                                                <flux:menu.item icon="pencil-square" x-data
+                                                    x-on:click="$dispatch('open-edit-permission', { id: {{ $permission->id }} })">
+                                                    Ubah
+                                                </flux:menu.item>
+                                            @endcan
+                                            @can('finish', $permission)
+                                                <flux:menu.item icon="check-circle" x-data
+                                                    x-on:click="$dispatch('open-finish-permission', { id: {{ $permission->id }} })">
+                                                    Selesaikan Izin
+                                                </flux:menu.item>
+                                            @endcan
 
-                                        <flux:menu.separator />
+                                            @can('delete', $permission)
+                                                <flux:menu.separator />
 
-                                        <flux:menu.item variant="danger" icon="trash"
-                                            wire:click="delete({{ $permission->id }})"
-                                            wire:confirm="Hapus pengajuan izin milik '{{ $permission->santri?->name }}'?">
-                                            Hapus
-                                        </flux:menu.item>
-                                    </flux:menu>
-                                </flux:dropdown>
+                                                <flux:menu.item variant="danger" icon="trash"
+                                                    wire:click="delete({{ $permission->id }})"
+                                                    wire:confirm="Hapus pengajuan izin milik '{{ $permission->santri?->name }}'?">
+                                                    Hapus
+                                                </flux:menu.item>
+                                            @endcan
+                                        </flux:menu>
+                                    </flux:dropdown>
+                                @else
+                                    <span class="text-[11px] text-slate-400">—</span>
+                                @endcanany
                             </td>
                         </tr>
                     @empty

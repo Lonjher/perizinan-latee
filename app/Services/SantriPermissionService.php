@@ -40,7 +40,7 @@ class SantriPermissionService
                 ? Carbon::parse($data['last_date'])->startOfDay()
                 : null;
 
-            $regulationStatus = $this->resolveInitialRegulationStatus($isHome, $startDate);
+            $regulationStatus = $this->resolveInitialRegulationStatus($isHome, $startDate, $isSick);
 
             $tpToPDate = isset($data['tp_to_p_date']) && $data['tp_to_p_date'] !== ''
                 ? Carbon::parse((string) $data['tp_to_p_date'])->startOfDay()
@@ -100,12 +100,14 @@ class SantriPermissionService
     }
 
     /**
-     * Menentukan status regulasi awal berdasarkan apakah santri pulang atau tidak.
-     * Verifikasi KAMTIB hanya diperlukan ketika santri pulang (`is_home = true`).
+     * Menentukan status regulasi awal:
+     * - Izin non-sakit (dibuat langsung oleh KAMTIB) langsung aktif / terjadwal.
+     * - Izin sakit pulang (dibuat oleh DOK) menunggu verifikasi KAMTIB.
+     * - Izin sakit tidak pulang langsung aktif / terjadwal.
      */
-    public function resolveInitialRegulationStatus(bool $isHome, CarbonInterface $startDate): RegulationStatus
+    public function resolveInitialRegulationStatus(bool $isHome, CarbonInterface $startDate, bool $isSick = true): RegulationStatus
     {
-        if ($isHome) {
+        if ($isSick && $isHome) {
             return RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB();
         }
 

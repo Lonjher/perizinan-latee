@@ -146,7 +146,8 @@ class SantriPermissionForm extends Form
 
         $statusEnum = $service->resolveInitialRegulationStatus(
             (bool) $validated['is_home'],
-            Carbon::parse((string) $validated['start_date'])->startOfDay()
+            Carbon::parse((string) $validated['start_date'])->startOfDay(),
+            (bool) $validated['is_sick']
         );
 
         $anamnesiaItems = $this->is_sick

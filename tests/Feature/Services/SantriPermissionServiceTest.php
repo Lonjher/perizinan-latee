@@ -61,6 +61,16 @@ class SantriPermissionServiceTest extends TestCase
             'last_date' => '2026-12-14',
         ]);
         $this->assertTrue($homePermission->regulation_status->equals(RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()));
+
+        $santriNonSickHome = Santri::factory()->create();
+        $nonSickHomePermission = $service->createPermission([
+            'santri_id' => $santriNonSickHome->id,
+            'is_sick' => false,
+            'is_home' => true,
+            'start_date' => '2026-12-10',
+            'last_date' => '2026-12-14',
+        ]);
+        $this->assertTrue($nonSickHomePermission->regulation_status->equals(RegulationStatus::AKTIF()));
     }
 
     public function test_create_permission_rejects_duplicate_ongoing_permission_for_same_santri(): void

@@ -69,6 +69,8 @@ new #[Title('Surat Izin Santri')]
 
     public function generateToday(PermissionLetterService $service): void
     {
+        $this->authorize('create', \App\Models\PermissionLetter::class);
+
         $summary = $service->issueActiveLetters();
 
         $variant = $summary['created'] > 0 ? 'success' : 'warning';
@@ -82,6 +84,8 @@ new #[Title('Surat Izin Santri')]
 
     public function openExportModal(): void
     {
+        $this->authorize('create', \App\Models\PermissionLetter::class);
+
         $this->resetValidation(['exportInstitutionIds', 'exportEffectiveDate', 'exportFormat']);
         $this->exportInstitutionIds = $this->institutionFilter !== '' ? [$this->institutionFilter] : [];
         $this->exportQueue = [];
@@ -199,6 +203,7 @@ new #[Title('Surat Izin Santri')]
     public function delete(int $id): void
     {
         $letter = PermissionLetter::query()->findOrFail($id);
+        $this->authorize('delete', $letter);
         $letter->delete();
 
         Flux::toast(text: 'Data surat izin berhasil dihapus.', variant: 'success');
@@ -341,20 +346,22 @@ new #[Title('Surat Izin Santri')]
         </div>
 
         <div class="shrink-0 flex flex-wrap items-center gap-2">
-            <flux:button variant="outline" size="sm" icon="arrow-down-tray"
-                wire:click="openExportModal"
-                class="w-full sm:w-auto">
-                Export
-            </flux:button>
+            @can('create', \App\Models\PermissionLetter::class)
+                <flux:button variant="outline" size="sm" icon="arrow-down-tray"
+                    wire:click="openExportModal"
+                    class="w-full sm:w-auto">
+                    Export
+                </flux:button>
 
-            <flux:button variant="primary" size="sm" icon="bolt"
-                wire:click="generateToday"
-                wire:loading.attr="disabled"
-                wire:target="generateToday"
-                class="w-full sm:w-auto !bg-sky-600 hover:!bg-sky-700 dark:!bg-sky-500 dark:hover:!bg-sky-400 shadow-sm shadow-sky-500/20">
-                <span wire:loading.remove wire:target="generateToday">Buat Otomatis (Hari Ini)</span>
-                <span wire:loading wire:target="generateToday">Memproses...</span>
-            </flux:button>
+                <flux:button variant="primary" size="sm" icon="bolt"
+                    wire:click="generateToday"
+                    wire:loading.attr="disabled"
+                    wire:target="generateToday"
+                    class="w-full sm:w-auto !bg-sky-600 hover:!bg-sky-700 dark:!bg-sky-500 dark:hover:!bg-sky-400 shadow-sm shadow-sky-500/20">
+                    <span wire:loading.remove wire:target="generateToday">Buat Otomatis (Hari Ini)</span>
+                    <span wire:loading wire:target="generateToday">Memproses...</span>
+                </flux:button>
+            @endcan
         </div>
     </div>
 
@@ -437,28 +444,36 @@ new #[Title('Surat Izin Santri')]
                             </td>
 
                             <td class="px-2 sm:px-3 py-2 text-right" @click.stop>
-                                <flux:dropdown position="bottom" align="end">
-                                    <flux:button size="xs" variant="ghost" icon="ellipsis-horizontal" class="!p-1 rounded-full text-slate-400
-                                                    hover:bg-slate-100 hover:text-slate-600
-                                                    dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-300
-                                                    hover:scale-110 active:scale-95
-                                                    opacity-70 group-hover:opacity-100 transition-all duration-150" />
+                                @canany(['update', 'delete'], $letter)
+                                    <flux:dropdown position="bottom" align="end">
+                                        <flux:button size="xs" variant="ghost" icon="ellipsis-horizontal" class="!p-1 rounded-full text-slate-400
+                                                        hover:bg-slate-100 hover:text-slate-600
+                                                        dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-300
+                                                        hover:scale-110 active:scale-95
+                                                        opacity-70 group-hover:opacity-100 transition-all duration-150" />
 
-                                    <flux:menu>
-                                        <flux:menu.item icon="pencil-square" x-data
-                                            x-on:click="$dispatch('open-edit-letter', { id: {{ $letter->id }} })">
-                                            Ubah
-                                        </flux:menu.item>
+                                        <flux:menu>
+                                            @can('update', $letter)
+                                                <flux:menu.item icon="pencil-square" x-data
+                                                    x-on:click="$dispatch('open-edit-letter', { id: {{ $letter->id }} })">
+                                                    Ubah
+                                                </flux:menu.item>
+                                            @endcan
 
-                                        <flux:menu.separator />
+                                            @can('delete', $letter)
+                                                <flux:menu.separator />
 
-                                        <flux:menu.item variant="danger" icon="trash"
-                                            wire:click="delete({{ $letter->id }})"
-                                            wire:confirm="Hapus surat izin milik '{{ $santri?->name }}'?">
-                                            Hapus
-                                        </flux:menu.item>
-                                    </flux:menu>
-                                </flux:dropdown>
+                                                <flux:menu.item variant="danger" icon="trash"
+                                                    wire:click="delete({{ $letter->id }})"
+                                                    wire:confirm="Hapus surat izin milik '{{ $santri?->name }}'?">
+                                                    Hapus
+                                                </flux:menu.item>
+                                            @endcan
+                                        </flux:menu>
+                                    </flux:dropdown>
+                                @else
+                                    <span class="text-[11px] text-slate-400">—</span>
+                                @endcanany
                             </td>
                         </tr>
                     @empty

@@ -69,10 +69,21 @@ new class extends Component {
         $this->form->anamnesias = array_values($this->form->anamnesias);
     }
 
-    public function selectSantri(int $id): void
+    public function selectSantri(int $id, SantriPermissionService $service): bool
     {
+        if ($service->hasOngoingPermission($id)) {
+            Flux::toast(
+                text: 'Santri ini masih memiliki perizinan aktif atau menunggu verifikasi.',
+                variant: 'warning'
+            );
+
+            return false;
+        }
+
         $this->form->santri_id = $id;
         $this->resetValidation('form.santri_id');
+
+        return true;
     }
 
     public function clearSantri(): void
@@ -187,10 +198,13 @@ new class extends Component {
         close() {
             this.show = false;
         },
-        chooseSantri(santri) {
+        async chooseSantri(santri) {
+            const allowed = await $wire.selectSantri(santri.id);
+            if (! allowed) {
+                return;
+            }
             this.selected = santri;
             this.step = 'form';
-            $wire.selectSantri(santri.id);
         },
         backToSearch() {
             this.step = 'search';

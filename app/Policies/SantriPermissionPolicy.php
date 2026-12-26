@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\RegulationStatus;
 use App\Models\SantriPermission;
 use App\Models\User;
 
@@ -41,7 +42,7 @@ class SantriPermissionPolicy
         }
 
         if ($user->hasRole('kamtib')) {
-            return true;
+            return ! (bool) $permission->is_sick;
         }
 
         if ($user->hasRole('dok')) {
@@ -58,7 +59,11 @@ class SantriPermissionPolicy
 
     public function finish(User $user, SantriPermission $permission): bool
     {
-        if ($permission->actual_finished_date !== null || ! $user->can('permissions.finish')) {
+        if (
+            $permission->actual_finished_date !== null
+            || ! $permission->regulation_status->equals(RegulationStatus::AKTIF())
+            || ! $user->can('permissions.finish')
+        ) {
             return false;
         }
 
@@ -71,6 +76,18 @@ class SantriPermissionPolicy
 
     public function delete(User $user, SantriPermission $permission): bool
     {
-        return $user->can('permissions.delete') && $user->hasRole('kamtib');
+        if (! $user->can('permissions.delete')) {
+            return false;
+        }
+
+        if ($user->hasRole('kamtib')) {
+            return ! (bool) $permission->is_sick;
+        }
+
+        if ($user->hasRole('dok')) {
+            return (bool) $permission->is_sick && $permission->actual_finished_date === null;
+        }
+
+        return false;
     }
 }

@@ -174,6 +174,16 @@ new class extends Component {
 
             $data = $validated['form'];
             $permission = SantriPermission::query()->findOrFail($this->permissionId);
+            $this->authorize('update', $permission);
+
+            $transitionedToHome = ! (bool) $permission->is_home && (bool) $data['is_home'];
+            $tpToPDate = $permission->tp_to_p_date?->toDateString();
+            $regulationStatus = RegulationStatus::from($data['regulation_status']);
+
+            if ($transitionedToHome) {
+                $tpToPDate = $tpToPDate ?? now()->toDateString();
+                $regulationStatus = RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB();
+            }
 
             $permission->update([
                 'is_sick' => $data['is_sick'],
@@ -183,10 +193,11 @@ new class extends Component {
                 'note_necessity' => $data['note_necessity'] ?? null,
                 'start_date' => $data['start_date'],
                 'last_date' => $data['last_date'] ?? null,
+                'tp_to_p_date' => $tpToPDate,
                 'applicant_name' => $data['applicant_name'] ?? null,
                 'applicant_family_status' => $data['applicant_family_status'] ?? null,
                 'applicant_phone_number' => $data['applicant_phone_number'] ?? null,
-                'regulation_status' => RegulationStatus::from($data['regulation_status']),
+                'regulation_status' => $regulationStatus,
                 'rejection_excuse' => $data['rejection_excuse'] ?? null,
             ]);
 
@@ -198,7 +209,12 @@ new class extends Component {
             }
             $permission->anamnesias()->sync($syncData);
 
-            Flux::toast(text: 'Perizinan santri berhasil diperbarui.', variant: 'success');
+            Flux::toast(
+                text: $transitionedToHome
+                    ? 'Perizinan dialihkan ke Pulang (TP → P) dan menunggu verifikasi KAMTIB.'
+                    : 'Perizinan santri berhasil diperbarui.',
+                variant: 'success'
+            );
 
             $this->dispatch('permission-saved');
             $this->dispatch('close-edit-permission');
