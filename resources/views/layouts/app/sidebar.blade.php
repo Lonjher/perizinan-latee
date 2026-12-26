@@ -62,7 +62,7 @@
                         </flux:sidebar.item>
                     @endcan
                     @can('violations.view')
-                        <flux:sidebar.item icon="exclamation-triangle" href="#"
+                        <flux:sidebar.item icon="exclamation-triangle" href="{{ route('santri-violations.index') }}"
                             :current="request()->is('violations*')" wire:navigate>
                             {{ __('Pelanggaran') }}
                         </flux:sidebar.item>

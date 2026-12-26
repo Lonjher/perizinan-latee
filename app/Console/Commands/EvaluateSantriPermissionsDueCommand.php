@@ -245,6 +245,10 @@ class EvaluateSantriPermissionsDueCommand extends Command
             ->first();
 
         if ($existing instanceof SantriViolation) {
+            if ($existing->is_verified) {
+                return;
+            }
+
             $existing->update([
                 'day_count' => max((int) ($existing->day_count ?? 0), $dayCount),
             ]);

@@ -39,9 +39,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('/permission-letters', 'pages::permission-letters.index')
         ->middleware('can:permission-letters.view')
         ->name('permission-letters.index');
-    Route::livewire('/violations', 'pages::violations.index')
+    Route::livewire('/violations', 'pages::santri-violations.index')
         ->middleware('can:violations.view')
-        ->name('violations.index');
+        ->name('santri-violations.index');
 
     // Administrasi
     Route::prefix('admin')->name('admin.')->middleware('role:admin')->group(function () {
