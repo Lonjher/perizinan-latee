@@ -2,6 +2,8 @@
 
 use App\Services\SantriImportService;
 use Flux\Flux;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\On;
 use Livewire\Component;
@@ -13,7 +15,17 @@ new class extends Component {
 
     public $file;
 
-    public array $rows = [];
+    public ?string $tempFilePath = null;
+
+    public ?string $originalFileName = null;
+
+    public array $previewRows = [];
+
+    public int $totalRows = 0;
+
+    public int $validCount = 0;
+
+    public int $errorCount = 0;
 
     public array $result = [];
 
@@ -24,7 +36,8 @@ new class extends Component {
     #[On('open-import-santri')]
     public function open(): void
     {
-        $this->reset(['file', 'rows', 'result', 'imported']);
+        $this->cleanupTempFile();
+        $this->reset(['file', 'previewRows', 'totalRows', 'validCount', 'errorCount', 'result', 'imported', 'originalFileName']);
         $this->resetErrorBag();
         $this->resetValidation();
         $this->show = true;
@@ -32,7 +45,8 @@ new class extends Component {
 
     public function close(): void
     {
-        $this->reset(['file', 'rows', 'result', 'imported']);
+        $this->cleanupTempFile();
+        $this->reset(['file', 'previewRows', 'totalRows', 'validCount', 'errorCount', 'result', 'imported', 'originalFileName']);
         $this->resetValidation();
         $this->show = false;
     }
@@ -57,6 +71,8 @@ new class extends Component {
 
     public function updatedFile(): void
     {
+        $this->cleanupTempFile();
+
         $this->validate([
             'file' => 'required|file|mimes:xlsx,xls|max:4096',
         ], [
@@ -65,26 +81,47 @@ new class extends Component {
         ]);
 
         $outcome = $this->service()->parseAndValidate($this->file);
-
-        $this->rows = $outcome['rows'];
         $this->imported = false;
         $this->result = [];
 
         if ($outcome['error']) {
+            $this->reset(['previewRows', 'totalRows', 'validCount', 'errorCount', 'originalFileName']);
             $this->addError('file', $outcome['error']);
+            return;
         }
+
+        $rows = $outcome['rows'];
+        $this->originalFileName = $this->file->getClientOriginalName();
+        $this->totalRows = count($rows);
+        $this->validCount = count(array_filter($rows, fn ($r) => $r['valid']));
+        $this->errorCount = $this->totalRows - $this->validCount;
+
+        // Simpan seluruh baris ke file JSON sementara (bukan di state Livewire)
+        $this->tempFilePath = 'imports/santri-' . Str::uuid() . '.json';
+        Storage::disk('local')->put($this->tempFilePath, json_encode($rows));
+
+        // Tampilkan maksimal 50 baris untuk pratinjau (prioritaskan baris error)
+        $errorRows = array_values(array_filter($rows, fn ($r) => ! $r['valid']));
+        $validRows = array_values(array_filter($rows, fn ($r) => $r['valid']));
+        $this->previewRows = array_slice(array_merge($errorRows, $validRows), 0, 50);
     }
 
     public function import(): void
     {
         try {
-            $fileName = $this->file?->getClientOriginalName();
+            if (! $this->tempFilePath || ! Storage::disk('local')->exists($this->tempFilePath)) {
+                Flux::toast('File pratinjau sudah kedaluwarsa. Silakan unggah ulang file Excel.', variant: 'warning');
+                $this->resetUpload();
+                return;
+            }
+
+            $rows = json_decode(Storage::disk('local')->get($this->tempFilePath), true) ?? [];
 
             $import = $this->service()->dispatchImport(
-                rows: $this->rows,
+                rows: $rows,
                 userId: auth()->id(),
-                fileName: $fileName,
-                chunkSize: 100, // sesuaikan kebutuhan
+                fileName: $this->originalFileName,
+                chunkSize: 100,
             );
 
             $this->close();
@@ -100,8 +137,18 @@ new class extends Component {
 
     public function resetUpload(): void
     {
-        $this->reset(['file', 'rows', 'result', 'imported']);
+        $this->cleanupTempFile();
+        $this->reset(['file', 'previewRows', 'totalRows', 'validCount', 'errorCount', 'result', 'imported', 'originalFileName']);
         $this->resetValidation();
+    }
+
+    private function cleanupTempFile(): void
+    {
+        if ($this->tempFilePath && Storage::disk('local')->exists($this->tempFilePath)) {
+            Storage::disk('local')->delete($this->tempFilePath);
+        }
+
+        $this->tempFilePath = null;
     }
 
     protected function service(): SantriImportService
@@ -111,18 +158,18 @@ new class extends Component {
 };
 ?>
 
-<div x-data>
+<div x-data x-effect="document.body.classList.toggle('overflow-hidden', $wire.show)">
     <template x-teleport="body">
 
         <div x-show="$wire.show" x-transition.opacity x-cloak x-on:keydown.escape.window="$wire.close()"
             class="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/50 backdrop-blur-[2px] font-sans"
             @click.self="$wire.close()">
-        
+
             <div class="flex max-h-[92vh] w-full sm:max-w-2xl flex-col overflow-hidden
                         bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-3xl shadow-2xl
                         border border-slate-200 dark:border-zinc-700"
                 @click.stop>
-        
+
                 {{-- HEADER --}}
                 <div class="shrink-0 bg-gradient-to-r from-sky-600 to-emerald-500 px-5 py-3.5">
                     <div class="flex items-center justify-between gap-3">
@@ -146,11 +193,11 @@ new class extends Component {
                         </button>
                     </div>
                 </div>
-        
+
                 {{-- BODY --}}
                 <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-        
-                    @if (empty($rows) && ! $imported)
+
+                    @if ($totalRows === 0 && ! $imported)
                         {{-- Sebelum Memulai --}}
                         <section class="space-y-3">
                             <header class="flex items-center gap-2">
@@ -160,7 +207,7 @@ new class extends Component {
                                 </h4>
                                 <div class="flex-1 h-px bg-slate-200 dark:bg-zinc-700"></div>
                             </header>
-        
+
                             {{-- Expandable: Download Template --}}
                             <div x-data="{ open: false }"
                                 class="rounded-2xl overflow-hidden border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/60 dark:bg-emerald-900/15">
@@ -176,12 +223,12 @@ new class extends Component {
                                         class="size-3.5 text-emerald-600 dark:text-emerald-400 transition-transform"
                                         x-bind:class="open ? 'rotate-180' : ''" />
                                 </button>
-        
+
                                 <div x-show="open" x-collapse class="px-4 pb-4 pt-0.5 space-y-3">
                                     <p class="text-[11.5px] leading-relaxed text-emerald-700/90 dark:text-emerald-400/90">
                                         Unduh template Excel ini agar nama dan urutan kolom sesuai dengan yang diharapkan sistem. Anda juga dapat memakai file sendiri selama kolom wajib tersedia.
                                     </p>
-        
+
                                     <button type="button" wire:click="downloadTemplate"
                                         class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[11.5px] font-medium text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm shadow-emerald-500/25 hover:scale-[1.02] active:scale-[0.97] transition-all duration-150 cursor-pointer">
                                         <flux:icon.arrow-down-tray class="size-3.5" />
@@ -189,7 +236,7 @@ new class extends Component {
                                     </button>
                                 </div>
                             </div>
-        
+
                             {{-- Expandable: Panduan Kolom --}}
                             <div x-data="{ open: false }"
                                 class="rounded-2xl overflow-hidden border border-sky-200 dark:border-sky-800/60 bg-sky-50/60 dark:bg-sky-900/15">
@@ -208,7 +255,7 @@ new class extends Component {
                                         class="size-3.5 text-sky-600 dark:text-sky-400 transition-transform"
                                         x-bind:class="open ? 'rotate-180' : ''" />
                                 </button>
-        
+
                                 <div x-show="open" x-collapse class="px-4 pb-4 pt-0.5">
                                     <table class="w-full text-[11.5px]">
                                         <thead>
@@ -238,7 +285,7 @@ new class extends Component {
                                             @endforeach
                                         </tbody>
                                     </table>
-        
+
                                     <div class="mt-3 p-3 rounded-xl bg-sky-100/60 dark:bg-sky-900/25 border border-sky-200 dark:border-sky-800/60">
                                         <p class="text-[11px] leading-relaxed text-sky-800 dark:text-sky-300">
                                             <strong>Tips:</strong> Urutan kolom tidak harus sama persis dengan template — yang penting nama header kolom sesuai. Kolom tambahan yang tidak dikenali akan diabaikan.
@@ -247,7 +294,7 @@ new class extends Component {
                                 </div>
                             </div>
                         </section>
-        
+
                         {{-- Upload File --}}
                         <section class="space-y-3">
                             <header class="flex items-center gap-2">
@@ -257,7 +304,7 @@ new class extends Component {
                                 </h4>
                                 <div class="flex-1 h-px bg-slate-200 dark:bg-zinc-700"></div>
                             </header>
-        
+
                             <div>
                                 <label class="block cursor-pointer">
                                     <input type="file" wire:model="file" accept=".xlsx,.xls" class="sr-only" />
@@ -273,7 +320,7 @@ new class extends Component {
                                                 Maks. 4 MB · .xlsx, .xls
                                             </p>
                                         </div>
-        
+
                                         <div wire:loading wire:target="file" class="text-center">
                                             <svg class="animate-spin size-6 mx-auto text-sky-600" viewBox="0 0 24 24" fill="none">
                                                 <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" opacity=".25" />
@@ -292,14 +339,9 @@ new class extends Component {
                             </div>
                         </section>
                     @endif
-        
+
                     {{-- Preview --}}
-                    @if (! empty($rows) && ! $imported)
-                        @php
-                            $validCount = count(array_filter($rows, fn ($r) => $r['valid']));
-                            $errorCount = count($rows) - $validCount;
-                        @endphp
-        
+                    @if ($totalRows > 0 && ! $imported)
                         <section class="space-y-3">
                             <header class="flex items-center gap-2">
                                 <flux:icon.table-cells class="size-3.5 text-sky-600 dark:text-sky-400" />
@@ -308,11 +350,11 @@ new class extends Component {
                                 </h4>
                                 <div class="flex-1 h-px bg-slate-200 dark:bg-zinc-700"></div>
                             </header>
-        
+
                             <div class="flex flex-wrap gap-2">
                                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-zinc-800 text-[11px] font-medium text-slate-700 dark:text-zinc-300">
                                     <flux:icon.queue-list class="size-3" />
-                                    Total: {{ count($rows) }}
+                                    Total: {{ $totalRows }}
                                 </span>
                                 @if ($validCount > 0)
                                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-900/30 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
@@ -327,7 +369,13 @@ new class extends Component {
                                     </span>
                                 @endif
                             </div>
-        
+
+                            @if ($totalRows > count($previewRows))
+                                <p class="text-[11px] text-slate-500 dark:text-zinc-400">
+                                    Menampilkan {{ count($previewRows) }} dari {{ $totalRows }} baris (baris dengan error diprioritaskan di atas).
+                                </p>
+                            @endif
+
                             <div class="rounded-2xl border border-slate-200 dark:border-zinc-700 overflow-hidden">
                                 <div class="max-h-80 overflow-auto">
                                     <table class="w-full text-[11.5px]">
@@ -341,7 +389,7 @@ new class extends Component {
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-slate-100 dark:divide-zinc-800">
-                                            @foreach ($rows as $row)
+                                            @foreach ($previewRows as $row)
                                                 <tr class="{{ $row['valid'] ? '' : 'bg-rose-50/50 dark:bg-rose-900/10' }}">
                                                     <td class="px-3 py-2 text-slate-500 dark:text-zinc-400 tabular-nums">{{ $row['row'] }}</td>
                                                     <td class="px-3 py-2 text-slate-700 dark:text-zinc-300 font-mono">{{ $row['data']['nis'] ?: '—' }}</td>
@@ -379,7 +427,7 @@ new class extends Component {
                                     </table>
                                 </div>
                             </div>
-        
+
                             <button type="button" wire:click="resetUpload"
                                 class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 underline underline-offset-2 transition-colors cursor-pointer">
                                 <flux:icon.arrow-path class="size-3" />
@@ -387,7 +435,7 @@ new class extends Component {
                             </button>
                         </section>
                     @endif
-        
+
                     {{-- Result --}}
                     @if ($imported)
                         <section class="space-y-3">
@@ -398,7 +446,7 @@ new class extends Component {
                                 </h4>
                                 <div class="flex-1 h-px bg-slate-200 dark:bg-zinc-700"></div>
                             </header>
-        
+
                             <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
                                 <div class="p-4 rounded-2xl text-center bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800/60">
                                     <div class="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
@@ -433,7 +481,7 @@ new class extends Component {
                                     </div>
                                 </div>
                             </div>
-        
+
                             @if (! empty($result['failed']))
                                 <div class="rounded-2xl border border-rose-200 dark:border-rose-800/60 bg-rose-50/50 dark:bg-rose-900/10 p-3 space-y-1">
                                     <p class="text-[10.5px] font-semibold uppercase tracking-wider text-rose-700 dark:text-rose-400">
@@ -450,19 +498,15 @@ new class extends Component {
                         </section>
                     @endif
                 </div>
-        
+
                 {{-- FOOTER --}}
                 <div class="shrink-0 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-5 py-3.5 border-t border-slate-200 dark:border-zinc-700 bg-slate-50/50 dark:bg-zinc-900/50">
                     <button type="button" wire:click="close"
                         class="w-full sm:w-auto px-4 py-2 text-[12px] font-medium rounded-full text-slate-700 dark:text-zinc-300 bg-white dark:bg-zinc-800 border border-slate-300 dark:border-zinc-600 hover:bg-slate-50 dark:hover:bg-zinc-700 transition-all duration-150 cursor-pointer">
                         {{ $imported ? 'Tutup' : 'Batal' }}
                     </button>
-        
-                    @if (! empty($rows) && ! $imported)
-                        @php
-                            $validCount = count(array_filter($rows, fn ($r) => $r['valid']));
-                            $errorCount = count($rows) - $validCount;
-                        @endphp
+
+                    @if ($totalRows > 0 && ! $imported)
                         <button type="button" wire:click="import" wire:loading.attr="disabled" wire:target="import"
                             @disabled($errorCount > 0 || $validCount === 0)
                             title="{{ $errorCount > 0 ? 'Perbaiki semua error sebelum import' : '' }}"

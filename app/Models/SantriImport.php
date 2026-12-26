@@ -9,8 +9,9 @@ class SantriImport extends Model
 {
     protected $fillable = [
         'user_id',
+        'batch_id',
         'file_name',
-        'status',
+        'status', // pending | processing | completed | failed | cancelled
         'total_rows',
         'processed_rows',
         'created_count',
@@ -18,16 +19,20 @@ class SantriImport extends Model
         'skipped_count',
         'failed_count',
         'failures',
+        'created_santri_ids',
         'started_at',
         'finished_at',
+        'rollback_on_cancel',
     ];
 
     protected function casts(): array
     {
         return [
             'failures' => 'array',
+            'created_santri_ids' => 'array',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
+            'rollback_on_cancel' => 'boolean',
         ];
     }
 

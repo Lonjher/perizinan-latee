@@ -12,7 +12,6 @@ use Illuminate\Support\Facades\DB;
 class ImportSantriChunkJob implements ShouldQueue
 {
     use Batchable, Queueable;
-    use Queueable;
 
     public int $tries = 3;
 
@@ -28,8 +27,12 @@ class ImportSantriChunkJob implements ShouldQueue
 
     public function handle(): void
     {
+        if ($this->batch()?->cancelled()) {
+            return;
+        }
+
         $import = SantriImport::query()->find($this->importId);
-        if (! $import) {
+        if (! $import || $import->status === 'cancelled') {
             return;
         }
 
@@ -43,9 +46,15 @@ class ImportSantriChunkJob implements ShouldQueue
         $created = 0;
         $updated = 0;
         $skipped = 0;
+        $createdIds = [];
         $failures = [];
 
         foreach ($this->chunk as $item) {
+            // Hentikan segera jika dibatalkan di tengah proses chunk
+            if ($this->batch()?->cancelled() || SantriImport::query()->whereKey($this->importId)->value('status') === 'cancelled') {
+                break;
+            }
+
             if (empty($item['valid'])) {
                 $skipped++;
                 continue;
@@ -54,7 +63,7 @@ class ImportSantriChunkJob implements ShouldQueue
             $data = $item['data'];
 
             try {
-                DB::transaction(function () use ($data, &$created, &$updated): void {
+                DB::transaction(function () use ($data, &$created, &$updated, &$createdIds): void {
                     $existing = Santri::query()->where('nis', $data['nis'])->first();
 
                     $payload = [
@@ -74,7 +83,8 @@ class ImportSantriChunkJob implements ShouldQueue
                         $existing->update($payload);
                         $updated++;
                     } else {
-                        Santri::query()->create($payload);
+                        $santri = Santri::query()->create($payload);
+                        $createdIds[] = $santri->id;
                         $created++;
                     }
                 });
@@ -86,10 +96,9 @@ class ImportSantriChunkJob implements ShouldQueue
             }
         }
 
-        $processedInChunk = count($this->chunk);
-        $failedInChunk = count($failures);
+        $processedInChunk = $created + $updated + $skipped + count($failures);
 
-        DB::transaction(function () use ($created, $updated, $skipped, $failedInChunk, $processedInChunk, $failures): void {
+        DB::transaction(function () use ($created, $updated, $skipped, $createdIds, $processedInChunk, $failures): void {
             /** @var SantriImport|null $locked */
             $locked = SantriImport::query()
                 ->whereKey($this->importId)
@@ -101,9 +110,48 @@ class ImportSantriChunkJob implements ShouldQueue
             }
 
             $mergedFailures = array_merge($locked->failures ?? [], $failures);
-            // Batasi penyimpanan detail error agar kolom JSON tetap ringan
             if (count($mergedFailures) > 100) {
                 $mergedFailures = array_slice($mergedFailures, 0, 100);
+            }
+
+            $mergedCreatedIds = array_values(array_unique(array_merge($locked->created_santri_ids ?? [], $createdIds)));
+
+            // Jika sudah dibatalkan saat chunk ini berjalan, simpan ID baru tapi jangan ubah status ke completed
+            if ($locked->status === 'cancelled') {
+                if ($locked->rollback_on_cancel) {
+                    $idsToDelete = array_values(array_unique(array_merge(
+                        $locked->created_santri_ids ?? [],
+                        $createdIds
+                    )));
+
+                    if (! empty($idsToDelete)) {
+                        Santri::query()->whereIn('id', $idsToDelete)->forceDelete();
+                    }
+
+                    $locked->update([
+                        'processed_rows' => $locked->processed_rows + $processedInChunk,
+                        'created_count' => 0,
+                        'updated_count' => $locked->updated_count + $updated,
+                        'skipped_count' => $locked->skipped_count + $skipped,
+                        'failed_count' => $locked->failed_count + count($failures),
+                        'failures' => $mergedFailures,
+                        'created_santri_ids' => [],
+                    ]);
+
+                    return;
+                }
+
+                $locked->update([
+                    'processed_rows' => $locked->processed_rows + $processedInChunk,
+                    'created_count' => $locked->created_count + $created,
+                    'updated_count' => $locked->updated_count + $updated,
+                    'skipped_count' => $locked->skipped_count + $skipped,
+                    'failed_count' => $locked->failed_count + count($failures),
+                    'failures' => $mergedFailures,
+                    'created_santri_ids' => $mergedCreatedIds,
+                ]);
+
+                return;
             }
 
             $newProcessed = $locked->processed_rows + $processedInChunk;
@@ -114,8 +162,9 @@ class ImportSantriChunkJob implements ShouldQueue
                 'created_count' => $locked->created_count + $created,
                 'updated_count' => $locked->updated_count + $updated,
                 'skipped_count' => $locked->skipped_count + $skipped,
-                'failed_count' => $locked->failed_count + $failedInChunk,
+                'failed_count' => $locked->failed_count + count($failures),
                 'failures' => $mergedFailures,
+                'created_santri_ids' => $mergedCreatedIds,
                 'status' => $isFinished ? 'completed' : 'processing',
                 'finished_at' => $isFinished ? now() : null,
             ]);
@@ -125,7 +174,7 @@ class ImportSantriChunkJob implements ShouldQueue
     public function failed(\Throwable $exception): void
     {
         $import = SantriImport::query()->find($this->importId);
-        if (! $import) {
+        if (! $import || $import->status === 'cancelled') {
             return;
         }
 
