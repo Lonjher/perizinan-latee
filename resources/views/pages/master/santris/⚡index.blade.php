@@ -261,7 +261,7 @@ new #[Title('Santri')] class extends Component {
 
         @if ($this->santris->hasPages())
             <div class="border-t border-slate-200 px-4 py-3 dark:border-slate-800">
-                {{ $this->santris->links() }}
+                {{ $this->santris->links('vendor.pagination.tailwind') }}
             </div>
         @endif
     </div>

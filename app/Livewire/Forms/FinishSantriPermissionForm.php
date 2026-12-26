@@ -50,7 +50,9 @@ class FinishSantriPermissionForm extends Form
     public function submit(SantriPermission $permission, SantriPermissionService $service): SantriPermission
     {
         $rules = $this->rules();
-        $rules['actual_finished_date'][] = 'after_or_equal:'.$permission->start_date->toDateString();
+        if ($permission->start_date !== null) {
+            $rules['actual_finished_date'][] = 'after_or_equal:' . $permission->start_date->toDateString();
+        }
 
         $this->validate($rules);
 

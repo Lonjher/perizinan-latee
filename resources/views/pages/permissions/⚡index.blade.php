@@ -392,6 +392,12 @@ new #[Title('Perizinan Santri')]
                                             x-on:click="$dispatch('open-edit-permission', { id: {{ $permission->id }} })">
                                             Ubah
                                         </flux:menu.item>
+                                        @can('finish', $permission)
+                                            <flux:menu.item icon="check-circle" x-data
+                                                x-on:click="$dispatch('open-finish-permission', { id: {{ $permission->id }} })">
+                                                Selesaikan Izin
+                                            </flux:menu.item>
+                                        @endcan
 
                                         <flux:menu.separator />
 
@@ -427,4 +433,5 @@ new #[Title('Perizinan Santri')]
     <livewire:permissions.detail />
     <livewire:permissions.finish />
     <livewire:permission-extensions.create />
+    <livewire:permissions.finish />
 </div>
