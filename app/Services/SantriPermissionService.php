@@ -5,9 +5,11 @@ namespace App\Services;
 use App\Enums\RegulationStatus;
 use App\Enums\ViolationType;
 use App\Models\PermissionExtension;
+use App\Models\PermissionLetter;
 use App\Models\SantriPermission;
 use App\Models\SantriViolation;
 use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -23,27 +25,35 @@ class SantriPermissionService
     public function createPermission(array $data, array $anamnesias = []): SantriPermission
     {
         return DB::transaction(function () use ($data, $anamnesias): SantriPermission {
+            $santriId = (int) $data['santri_id'];
+
+            if ($this->hasOngoingPermission($santriId)) {
+                throw new InvalidArgumentException(
+                    'Santri ini masih memiliki perizinan aktif atau menunggu verifikasi.'
+                );
+            }
+
             $isSick = (bool) ($data['is_sick'] ?? false);
+            $isHome = (bool) ($data['is_home'] ?? false);
+            $startDate = Carbon::parse($data['start_date'])->startOfDay();
             $lastDate = isset($data['last_date']) && $data['last_date'] !== ''
                 ? Carbon::parse($data['last_date'])->startOfDay()
                 : null;
 
-            $regulationStatus = $data['regulation_status'] instanceof RegulationStatus
-                ? $data['regulation_status']
-                : RegulationStatus::from((string) ($data['regulation_status'] ?? RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()->value));
+            $regulationStatus = $this->resolveInitialRegulationStatus($isHome, $startDate);
 
             $tpToPDate = isset($data['tp_to_p_date']) && $data['tp_to_p_date'] !== ''
                 ? Carbon::parse((string) $data['tp_to_p_date'])->startOfDay()
                 : null;
 
             $permission = SantriPermission::create([
-                'santri_id' => $data['santri_id'],
+                'santri_id' => $santriId,
                 'is_sick' => $isSick,
-                'is_home' => (bool) ($data['is_home'] ?? false),
+                'is_home' => $isHome,
                 'service_type_id' => $isSick ? ($data['service_type_id'] ?? null) : null,
-                'santri_permission_type_id' => $data['santri_permission_type_id'] ?? null,
+                'santri_permission_type_id' => $isSick ? null : ($data['santri_permission_type_id'] ?? null),
                 'note_necessity' => $data['note_necessity'] ?? null,
-                'start_date' => Carbon::parse($data['start_date'])->startOfDay(),
+                'start_date' => $startDate,
                 'last_date' => $lastDate,
                 'effective_end_date' => $lastDate,
                 'tp_to_p_date' => $tpToPDate,
@@ -69,6 +79,41 @@ class SantriPermissionService
 
             return $permission->fresh(['anamnesias', 'serviceType', 'permissionType']) ?? $permission;
         });
+    }
+
+    /**
+     * Memeriksa apakah santri masih memiliki perizinan yang belum selesai dan tidak terminal.
+     */
+    public function hasOngoingPermission(int $santriId, ?int $ignorePermissionId = null): bool
+    {
+        return SantriPermission::query()
+            ->where('santri_id', $santriId)
+            ->when($ignorePermissionId !== null, fn ($q) => $q->whereKeyNot($ignorePermissionId))
+            ->whereNull('actual_finished_date')
+            ->where('permission_status', false)
+            ->whereNotIn('regulation_status', [
+                RegulationStatus::SELESAI()->value,
+                RegulationStatus::DITOLAK()->value,
+                RegulationStatus::KADALUARSA()->value,
+            ])
+            ->exists();
+    }
+
+    /**
+     * Menentukan status regulasi awal berdasarkan apakah santri pulang atau tidak.
+     * Verifikasi KAMTIB hanya diperlukan ketika santri pulang (`is_home = true`).
+     */
+    public function resolveInitialRegulationStatus(bool $isHome, CarbonInterface $startDate): RegulationStatus
+    {
+        if ($isHome) {
+            return RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB();
+        }
+
+        if ($startDate->copy()->startOfDay()->greaterThan(CarbonImmutable::now()->startOfDay())) {
+            return RegulationStatus::DIJADWALKAN();
+        }
+
+        return RegulationStatus::AKTIF();
     }
 
     /**
@@ -145,54 +190,56 @@ class SantriPermissionService
     }
 
     /**
-     * Menyelesaikan perizinan (`actual_finished_date` + `permission_status = true`)
-     * dan mencatat/memperbarui `lambat_kembali` atau `lambat_verifikasi` jika melewati batas efektif.
+     * Menyelesaikan perizinan (`actual_finished_date` + `permission_status = true` + `regulation_status = selesai`),
+     * menonaktifkan seluruh surat izin aktif terkait, dan mencatat/memperbarui pelanggaran bila terlambat.
      */
     public function finishPermission(
         SantriPermission $permission,
         CarbonInterface|string $actualFinishedDate,
         ?RegulationStatus $regulationStatus = null,
         ?bool $isExemption = null,
-        ?string $exemptionExcuse = null
+        ?string $exemptionExcuse = null,
     ): SantriPermission {
         return DB::transaction(function () use (
             $permission,
             $actualFinishedDate,
             $regulationStatus,
             $isExemption,
-            $exemptionExcuse
+            $exemptionExcuse,
         ): SantriPermission {
-            /** @var SantriPermission $lockedPermission */
-            $lockedPermission = SantriPermission::query()
+            /** @var SantriPermission $locked */
+            $locked = SantriPermission::query()
                 ->whereKey($permission->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
 
             $finishedDate = Carbon::parse($actualFinishedDate)->startOfDay();
-            $deadline = $lockedPermission->effective_end_date ?? $lockedPermission->last_date;
+            $deadline = $locked->effective_end_date ?? $locked->last_date;
 
-            $updatePayload = [
+            $locked->update([
                 'actual_finished_date' => $finishedDate,
                 'permission_status' => true,
+                'regulation_status' => $regulationStatus ?? RegulationStatus::SELESAI(),
                 'is_due' => false,
-            ];
+            ]);
 
-            if ($regulationStatus !== null) {
-                $updatePayload['regulation_status'] = $regulationStatus;
-            }
+            // Nonaktifkan seluruh surat izin aktif milik perizinan ini
+            PermissionLetter::query()
+                ->where('santri_permission_id', $locked->getKey())
+                ->where('status', true)
+                ->update(['status' => false]);
 
-            $lockedPermission->update($updatePayload);
-
+            // Sinkronisasi pelanggaran keterlambatan (lambat_kembali / lambat_verifikasi)
             if ($deadline !== null) {
                 $lateDays = $this->calculateLateDays($deadline, $finishedDate);
 
                 if ($lateDays > 0) {
-                    $violationType = $lockedPermission->is_home
+                    $violationType = $locked->is_home
                         ? ViolationType::LAMBAT_KEMBALI()
                         : ViolationType::LAMBAT_VERIFIKASI();
 
                     $existing = SantriViolation::query()
-                        ->where('santri_permission_id', $lockedPermission->getKey())
+                        ->where('santri_permission_id', $locked->getKey())
                         ->whereNull('permission_extension_id')
                         ->where('violation_type', $violationType->value)
                         ->first();
@@ -200,8 +247,8 @@ class SantriPermissionService
                     $exemptionPayload = [];
                     if ($isExemption !== null || $exemptionExcuse !== null) {
                         $exemptionPayload = [
-                            'is_exemption' => $isExemption,
-                            'exemption_excuse' => $exemptionExcuse,
+                            'is_exemption' => (bool) $isExemption,
+                            'exemption_excuse' => $isExemption ? $exemptionExcuse : null,
                         ];
                     }
 
@@ -212,8 +259,8 @@ class SantriPermissionService
                         ]);
                     } else {
                         SantriViolation::create([
-                            'santri_permission_id' => $lockedPermission->getKey(),
-                            'santri_id' => $lockedPermission->santri_id,
+                            'santri_permission_id' => $locked->getKey(),
+                            'santri_id' => $locked->santri_id,
                             'permission_extension_id' => null,
                             'violation_type' => $violationType,
                             'day_count' => $lateDays,
@@ -224,7 +271,7 @@ class SantriPermissionService
                 }
             }
 
-            return $lockedPermission->fresh(['violations']) ?? $lockedPermission;
+            return $locked->fresh(['violations']) ?? $locked;
         });
     }
 

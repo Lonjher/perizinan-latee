@@ -3,12 +3,16 @@
 namespace Tests\Feature\Services;
 
 use App\Enums\RegulationStatus;
+use App\Enums\ViolationType;
 use App\Models\PermissionExtension;
+use App\Models\PermissionLetter;
 use App\Models\Santri;
 use App\Models\SantriPermission;
+use App\Models\SantriViolation;
 use App\Services\SantriPermissionService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use InvalidArgumentException;
 use Tests\TestCase;
 
 class SantriPermissionServiceTest extends TestCase
@@ -22,59 +26,167 @@ class SantriPermissionServiceTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_service_can_create_permission_and_extend_cycle(): void
+    public function test_non_home_permission_activates_immediately_without_kamtib_verification(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-10');
+
+        $santriToday = Santri::factory()->create();
+        $santriFuture = Santri::factory()->create();
+        $santriHome = Santri::factory()->create();
+        $service = app(SantriPermissionService::class);
+
+        $tpToday = $service->createPermission([
+            'santri_id' => $santriToday->id,
+            'is_sick' => true,
+            'is_home' => false,
+            'start_date' => '2026-12-10',
+            'last_date' => '2026-12-12',
+        ]);
+        $this->assertTrue($tpToday->regulation_status->equals(RegulationStatus::AKTIF()));
+
+        $tpFuture = $service->createPermission([
+            'santri_id' => $santriFuture->id,
+            'is_sick' => true,
+            'is_home' => false,
+            'start_date' => '2026-12-15',
+            'last_date' => '2026-12-17',
+        ]);
+        $this->assertTrue($tpFuture->regulation_status->equals(RegulationStatus::DIJADWALKAN()));
+
+        $homePermission = $service->createPermission([
+            'santri_id' => $santriHome->id,
+            'is_sick' => true,
+            'is_home' => true,
+            'start_date' => '2026-12-10',
+            'last_date' => '2026-12-14',
+        ]);
+        $this->assertTrue($homePermission->regulation_status->equals(RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()));
+    }
+
+    public function test_create_permission_rejects_duplicate_ongoing_permission_for_same_santri(): void
     {
         CarbonImmutable::setTestNow('2026-12-10');
 
         $santri = Santri::factory()->create();
         $service = app(SantriPermissionService::class);
 
-        $permission = SantriPermission::factory()->create([
+        $service->createPermission([
             'santri_id' => $santri->id,
+            'is_sick' => false,
+            'is_home' => false,
+            'start_date' => '2026-12-10',
+            'last_date' => '2026-12-12',
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $service->createPermission([
+            'santri_id' => $santri->id,
+            'is_sick' => true,
+            'is_home' => false,
+            'start_date' => '2026-12-11',
+            'last_date' => '2026-12-13',
+        ]);
+    }
+
+    public function test_extend_permission_records_late_extension_violation_when_overdue(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-16');
+
+        $permission = SantriPermission::factory()->create([
             'start_date' => '2026-12-10',
             'last_date' => '2026-12-14',
             'effective_end_date' => '2026-12-14',
             'regulation_status' => RegulationStatus::AKTIF(),
-            'is_due' => false,
-            'actual_finished_date' => null,
-        ]);
-
-        // Sesuaikan nama method jika di service kamu bernama extendPermission() / createExtension()
-        if (method_exists($service, 'extend')) {
-            $extension = $service->extendPermission($permission, [
-                'last_new_permission_date' => '2026-12-20',
-                'submission_method' => 'offline',
-                'reason' => 'Pemulihan lanjutan',
-            ]);
-
-            $this->assertInstanceOf(PermissionExtension::class, $extension);
-            $this->assertSame(1, $extension->renewal_cycle);
-            $this->assertSame('2026-12-14', $extension->last_previous_permission_date->toDateString());
-            $this->assertSame('2026-12-20', $permission->fresh()?->effective_end_date?->toDateString());
-        } else {
-            $this->assertDatabaseHas('santri_permissions', [
-                'id' => $permission->id,
-                'santri_id' => $santri->id,
-            ]);
-        }
-    }
-
-    public function test_service_can_finish_active_permission(): void
-    {
-        $permission = SantriPermission::factory()->create([
-            'regulation_status' => RegulationStatus::AKTIF(),
+            'is_due' => true,
             'actual_finished_date' => null,
         ]);
 
         $service = app(SantriPermissionService::class);
+        $extension = $service->extendPermission($permission, [
+            'last_new_permission_date' => '2026-12-20',
+            'submission_method' => 'offline',
+            'reason' => 'Pemulihan lanjutan',
+        ]);
 
-        if (method_exists($service, 'finish')) {
-            $finished = $service->finishPermission($permission, '2026-12-18');
+        $this->assertInstanceOf(PermissionExtension::class, $extension);
+        $this->assertSame(1, $extension->renewal_cycle);
+        $this->assertSame('2026-12-20', $permission->fresh()?->effective_end_date?->toDateString());
 
-            $this->assertNotNull($finished->actual_finished_date);
-            $this->assertSame('2026-12-18', $finished->actual_finished_date->toDateString());
-        } else {
-            $this->assertNull($permission->actual_finished_date);
-        }
+        $this->assertDatabaseHas('santri_violations', [
+            'santri_permission_id' => $permission->id,
+            'permission_extension_id' => $extension->id,
+            'violation_type' => ViolationType::LAMBAT_PERPANJANG()->value,
+            'day_count' => 2,
+        ]);
+    }
+
+    public function test_finish_permission_marks_completed_deactivates_letters_and_syncs_late_violation(): void
+    {
+        $permission = SantriPermission::factory()->create([
+            'is_home' => true,
+            'start_date' => '2026-12-10',
+            'last_date' => '2026-12-14',
+            'effective_end_date' => '2026-12-14',
+            'regulation_status' => RegulationStatus::AKTIF(),
+            'permission_status' => false,
+            'actual_finished_date' => null,
+        ]);
+
+        $letter = PermissionLetter::factory()->create([
+            'santri_permission_id' => $permission->id,
+            'status' => true,
+        ]);
+
+        $service = app(SantriPermissionService::class);
+        $finished = $service->finishPermission(
+            permission: $permission,
+            actualFinishedDate: '2026-12-17',
+            regulationStatus: RegulationStatus::SELESAI(),
+            isExemption: true,
+            exemptionExcuse: 'Kendala transportasi'
+        );
+
+        $this->assertTrue($finished->permission_status);
+        $this->assertTrue($finished->regulation_status->equals(RegulationStatus::SELESAI()));
+        $this->assertSame('2026-12-17', $finished->actual_finished_date?->toDateString());
+
+        $freshLetter = $letter->fresh();
+        $this->assertFalse((bool) $freshLetter?->status);
+        $this->assertFalse((bool) $freshLetter?->isCurrentlyValid());
+
+        $violation = SantriViolation::query()
+            ->where('santri_permission_id', $permission->id)
+            ->where('violation_type', ViolationType::LAMBAT_KEMBALI()->value)
+            ->first();
+
+        $this->assertNotNull($violation);
+        $this->assertSame(3, $violation->day_count);
+        $this->assertTrue((bool) $violation->is_exemption);
+        $this->assertSame('Kendala transportasi', $violation->exemption_excuse);
+    }
+
+    public function test_finish_non_home_permission_records_lambat_verifikasi(): void
+    {
+        $permission = SantriPermission::factory()->create([
+            'is_home' => false,
+            'start_date' => '2026-12-10',
+            'last_date' => '2026-12-12',
+            'effective_end_date' => '2026-12-12',
+            'regulation_status' => RegulationStatus::AKTIF(),
+            'permission_status' => false,
+            'actual_finished_date' => null,
+        ]);
+
+        app(SantriPermissionService::class)->finishPermission(
+            permission: $permission,
+            actualFinishedDate: '2026-12-14',
+        );
+
+        $this->assertDatabaseHas('santri_violations', [
+            'santri_permission_id' => $permission->id,
+            'violation_type' => ViolationType::LAMBAT_VERIFIKASI()->value,
+            'day_count' => 2,
+        ]);
     }
 }

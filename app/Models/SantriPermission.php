@@ -148,4 +148,44 @@ class SantriPermission extends Model
     {
         return $this->hasMany(PermissionLetter::class);
     }
+
+    public function normalizedRegulationStatus(): string
+    {
+        $status = $this->regulation_status;
+
+        if ($status instanceof \BackedEnum) {
+            return strtolower(trim((string) $status->value));
+        }
+
+        if (is_object($status) && isset($status->value)) {
+            return strtolower(trim((string) $status->value));
+        }
+
+        return strtolower(trim((string) $status));
+    }
+
+    public function isFinished(): bool
+    {
+        return (bool) $this->permission_status
+            || $this->actual_finished_date !== null
+            || $this->normalizedRegulationStatus() === 'selesai';
+    }
+
+    public function isEffectivelyActive(): bool
+    {
+        if ($this->isFinished() || $this->is_due) {
+            return false;
+        }
+
+        if ($this->normalizedRegulationStatus() !== 'aktif') {
+            return false;
+        }
+
+        $effectiveEnd = $this->effective_end_date ?? $this->last_date;
+        if ($effectiveEnd !== null && now()->startOfDay()->greaterThan($effectiveEnd->copy()->startOfDay())) {
+            return false;
+        }
+
+        return true;
+    }
 }

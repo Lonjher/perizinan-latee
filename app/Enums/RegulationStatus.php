@@ -8,6 +8,7 @@ use Spatie\Enum\Laravel\Enum;
  * @method static self DIJADWALKAN()
  * @method static self MENUNGGU_VERIFIKASI_KAMTIB()
  * @method static self AKTIF()
+ * @method static self SELESAI()
  * @method static self DITOLAK()
  * @method static self KADALUARSA()
  */
@@ -22,6 +23,7 @@ final class RegulationStatus extends Enum
             'DIJADWALKAN' => 'dijadwalkan',
             'MENUNGGU_VERIFIKASI_KAMTIB' => 'menunggu_verifikasi_kamtib',
             'AKTIF' => 'aktif',
+            'SELESAI' => 'selesai',
             'DITOLAK' => 'ditolak',
             'KADALUARSA' => 'kadaluarsa',
         ];
@@ -33,6 +35,7 @@ final class RegulationStatus extends Enum
             'DIJADWALKAN' => 'Dijadwalkan',
             'MENUNGGU_VERIFIKASI_KAMTIB' => 'Menunggu Verifikasi KAMTIB',
             'AKTIF' => 'Aktif',
+            'SELESAI' => 'Selesai',
             'DITOLAK' => 'Ditolak',
             'KADALUARSA' => 'Kadaluarsa',
         ];
@@ -40,6 +43,6 @@ final class RegulationStatus extends Enum
 
     public function isTerminal(): bool
     {
-        return $this->equals(self::DITOLAK(), self::KADALUARSA());
+        return $this->equals(self::SELESAI(), self::DITOLAK(), self::KADALUARSA());
     }
 }

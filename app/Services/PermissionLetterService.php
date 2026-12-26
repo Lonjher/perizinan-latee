@@ -65,6 +65,8 @@ class PermissionLetterService
                 'santri.formalInstitutionClass:id,formal_institution_id',
             ])
             ->where('regulation_status', RegulationStatus::AKTIF()->value)
+            ->whereNull('actual_finished_date')
+            ->where('permission_status', false)
             ->whereDate('start_date', '<=', $dateString)
             ->get();
 

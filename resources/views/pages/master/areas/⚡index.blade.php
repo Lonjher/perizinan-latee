@@ -28,6 +28,8 @@ new #[Title('Asrama / Area')] class extends Component {
 
     public function delete(int $id): void
     {
+        abort_unless(auth()->user()?->hasRole('admin'), 403);
+
         $area = Area::query()->findOrFail($id);
         $area->delete();
 
@@ -112,13 +114,15 @@ new #[Title('Asrama / Area')] class extends Component {
             @endif
         </div>
 
-        <div class="shrink-0">
-            <flux:button variant="primary" size="sm" icon="plus" x-data
-                class="w-full sm:w-auto !bg-sky-600 hover:!bg-sky-700 dark:!bg-sky-500 dark:hover:!bg-sky-400 shadow-sm shadow-sky-500/20"
-                x-on:click="$dispatch('open-create-area')">
-                Tambah Asrama
-            </flux:button>
-        </div>
+        @role('admin')
+            <div class="shrink-0">
+                <flux:button variant="primary" size="sm" icon="plus" x-data
+                    class="w-full sm:w-auto !bg-sky-600 hover:!bg-sky-700 dark:!bg-sky-500 dark:hover:!bg-sky-400 shadow-sm shadow-sky-500/20"
+                    x-on:click="$dispatch('open-create-area')">
+                    Tambah Asrama
+                </flux:button>
+            </div>
+        @endrole
     </div>
 
     {{-- Table Card --}}
@@ -148,27 +152,31 @@ new #[Title('Asrama / Area')] class extends Component {
                                 <flux:badge size="sm" color="sky">{{ $area->santris_count }} santri</flux:badge>
                             </td>
                             <td class="px-2 sm:px-3 py-2 text-right">
-                                <flux:dropdown position="bottom" align="end">
-                                    <flux:button size="xs" variant="ghost" icon="ellipsis-horizontal"
-                                        class="!p-1 rounded-full text-slate-400
-                                            hover:bg-slate-100 hover:text-slate-600
-                                            dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-300
-                                            hover:scale-110 active:scale-95
-                                            opacity-70 group-hover:opacity-100 transition-all duration-150" />
+                                @role('admin')
+                                    <flux:dropdown position="bottom" align="end">
+                                        <flux:button size="xs" variant="ghost" icon="ellipsis-horizontal"
+                                            class="!p-1 rounded-full text-slate-400
+                                                hover:bg-slate-100 hover:text-slate-600
+                                                dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-300
+                                                hover:scale-110 active:scale-95
+                                                opacity-70 group-hover:opacity-100 transition-all duration-150" />
 
-                                    <flux:menu>
-                                        <flux:menu.item icon="pencil-square" x-data
-                                            x-on:click="$dispatch('open-edit-area', { id: {{ $area->id }} })">
-                                            Ubah
-                                        </flux:menu.item>
-                                        <flux:menu.separator />
-                                        <flux:menu.item variant="danger" icon="trash"
-                                            wire:click="delete({{ $area->id }})"
-                                            wire:confirm="Hapus asrama '{{ $area->name }}'?">
-                                            Hapus
-                                        </flux:menu.item>
-                                    </flux:menu>
-                                </flux:dropdown>
+                                        <flux:menu>
+                                            <flux:menu.item icon="pencil-square" x-data
+                                                x-on:click="$dispatch('open-edit-area', { id: {{ $area->id }} })">
+                                                Ubah
+                                            </flux:menu.item>
+                                            <flux:menu.separator />
+                                            <flux:menu.item variant="danger" icon="trash"
+                                                wire:click="delete({{ $area->id }})"
+                                                wire:confirm="Hapus asrama '{{ $area->name }}'?">
+                                                Hapus
+                                            </flux:menu.item>
+                                        </flux:menu>
+                                    </flux:dropdown>
+                                @else
+                                    <span class="text-[11px] text-slate-400">—</span>
+                                @endrole
                             </td>
                         </tr>
                     @empty

@@ -27,6 +27,7 @@ class PermissionRoleSeeder extends Seeder
             // PermissionExtension
             'permission-extensions.view',
             'permission-extensions.create',
+            'permission-extensions.update',
             'permission-extensions.delete',
 
             // SantriViolation
@@ -39,6 +40,7 @@ class PermissionRoleSeeder extends Seeder
             // PermissionLetter
             'permission-letters.view',
             'permission-letters.create',
+            'permission-letters.update',
             'permission-letters.print',
             'permission-letters.delete',
         ];
@@ -53,29 +55,41 @@ class PermissionRoleSeeder extends Seeder
         $bk = Role::findOrCreate('bk', $guard);
 
         $admin->syncPermissions($permissions);
+
         $dok->syncPermissions([
             'permissions.view',
-            'permissions.create',
-            'permissions.update',
-            'permissions.finish',
+            'permissions.create', // Dibatasi policy hanya is_sick = true
+            'permissions.update', // Dibatasi policy hanya is_sick = true
+            'permissions.finish', // Dibatasi policy hanya is_sick = true
             'permission-extensions.view',
-            'permission-extensions.create',
             'permission-letters.view',
-            'permission-letters.create',
-            'permission-letters.print',
+            'violations.view',
         ]);
 
-        $kamtib->syncPermissions($permissions);
+        $kamtib->syncPermissions([
+            'permissions.view',
+            'permissions.create', // Dibatasi policy hanya is_sick = false
+            'permissions.update',
+            'permissions.verify',
+            'permissions.finish',
+            'permissions.delete',
+            'permission-extensions.view',
+            'permission-extensions.create',
+            'permission-extensions.update',
+            'permission-extensions.delete',
+            'permission-letters.view',
+            'violations.view',
+        ]);
 
         $bk->syncPermissions([
             'permissions.view',
-            'permissions.create',
             'permission-extensions.view',
-            'permission-extensions.create',
-            'violations.view',
-            'violations.create',
-            'violations.update',
             'permission-letters.view',
+            'permission-letters.create',
+            'permission-letters.update',
+            'permission-letters.print',
+            'permission-letters.delete',
+            'violations.view',
         ]);
 
         app()[PermissionRegistrar::class]->forgetCachedPermissions();

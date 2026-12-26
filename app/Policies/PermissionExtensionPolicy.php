@@ -20,7 +20,7 @@ class PermissionExtensionPolicy
 
     public function create(User $user, ?SantriPermission $permission = null): bool
     {
-        if (! $user->can('permission-extensions.create')) {
+        if (! $user->can('permission-extensions.create') || ! $user->hasRole('kamtib')) {
             return false;
         }
 
@@ -30,15 +30,12 @@ class PermissionExtensionPolicy
             }
         }
 
-        if ($user->hasAnyRole(['kamtib', 'bk'])) {
-            return true;
-        }
+        return true;
+    }
 
-        if ($user->hasRole('dok')) {
-            return $permission === null || (bool) $permission->is_sick;
-        }
-
-        return false;
+    public function update(User $user, PermissionExtension $extension): bool
+    {
+        return $user->can('permission-extensions.update') && $user->hasRole('kamtib');
     }
 
     public function delete(User $user, PermissionExtension $extension): bool

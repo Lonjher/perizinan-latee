@@ -5,7 +5,9 @@ namespace App\Livewire\Forms;
 use App\Enums\RegulationStatus;
 use App\Models\SantriPermission;
 use App\Services\SantriPermissionService;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Form;
 use Spatie\Enum\Laravel\Rules\EnumRule;
 
@@ -130,11 +132,22 @@ class SantriPermissionForm extends Form
         if (! $this->is_sick) {
             $this->service_type_id = null;
             $this->anamnesias = [];
+        } else {
+            $this->santri_permission_type_id = null;
         }
 
         $validated = $this->validate();
 
-        $statusEnum = RegulationStatus::from($validated['regulation_status']);
+        if ($service->hasOngoingPermission((int) $validated['santri_id'])) {
+            throw ValidationException::withMessages([
+                'form.santri_id' => 'Santri ini masih memiliki perizinan aktif atau menunggu verifikasi.',
+            ]);
+        }
+
+        $statusEnum = $service->resolveInitialRegulationStatus(
+            (bool) $validated['is_home'],
+            Carbon::parse((string) $validated['start_date'])->startOfDay()
+        );
 
         $anamnesiaItems = $this->is_sick
             ? array_values(array_map(

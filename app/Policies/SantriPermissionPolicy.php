@@ -17,9 +17,21 @@ class SantriPermissionPolicy
         return $user->can('permissions.view');
     }
 
-    public function create(User $user): bool
+    public function create(User $user, ?bool $isSick = null): bool
     {
-        return $user->can('permissions.create');
+        if (! $user->can('permissions.create')) {
+            return false;
+        }
+
+        if ($user->hasRole('dok')) {
+            return $isSick === null || $isSick === true;
+        }
+
+        if ($user->hasRole('kamtib')) {
+            return $isSick === null || $isSick === false;
+        }
+
+        return false;
     }
 
     public function update(User $user, SantriPermission $permission): bool

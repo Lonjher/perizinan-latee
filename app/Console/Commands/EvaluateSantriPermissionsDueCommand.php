@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Enums\RegulationStatus;
 use App\Enums\ViolationType;
 use App\Models\PermissionExtension;
+use App\Models\PermissionLetter;
 use App\Models\SantriPermission;
 use App\Models\SantriViolation;
 use Carbon\CarbonImmutable;
@@ -20,7 +21,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
                             {--date= : Tanggal acuan evaluasi (format Y-m-d), default hari ini}
                             {--dry-run : Simulasi tanpa mengubah database}';
 
-    protected $description = 'Aktivasi izin terjadwal, evaluasi is_due, dan hitung/sinkronisasi pelanggaran pada santri_permissions serta permission_extensions';
+    protected $description = 'Aktivasi izin terjadwal, evaluasi is_due, sinkronisasi pelanggaran, dan nonaktifkan surat izin yang tidak berlaku';
 
     public function handle(): int
     {
@@ -36,6 +37,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
         $permissionsUpdated = 0;
         $extensionsUpdated = 0;
         $violationsUpserted = 0;
+        $lettersDeactivated = 0;
 
         try {
             $activatedCount = $this->activateScheduledPermissions(
@@ -56,6 +58,11 @@ class EvaluateSantriPermissionsDueCommand extends Command
                 $dryRun,
                 $violationsUpserted
             );
+
+            $lettersDeactivated = $this->deactivateInvalidPermissionLetters(
+                $cutoffDateString,
+                $dryRun
+            );
         } catch (Throwable $exception) {
             $this->components->error('Evaluasi jatuh tempo gagal: ' . $exception->getMessage());
 
@@ -63,13 +70,14 @@ class EvaluateSantriPermissionsDueCommand extends Command
         }
 
         $this->components->info(sprintf(
-            'Selesai (%s%s): izin diaktifkan=%d, permission diperbarui=%d, extension diperbarui=%d, pelanggaran disinkronkan=%d.',
+            'Selesai (%s%s): izin diaktifkan=%d, permission diperbarui=%d, extension diperbarui=%d, pelanggaran disinkronkan=%d, surat dinonaktifkan=%d.',
             $cutoffDateString,
             $dryRun ? ', dry-run' : '',
             $activatedCount,
             $permissionsUpdated,
             $extensionsUpdated,
-            $violationsUpserted
+            $violationsUpserted,
+            $lettersDeactivated
         ));
 
         return self::SUCCESS;
@@ -78,7 +86,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
     private function resolveReferenceDate(): ?CarbonInterface
     {
         $option = $this->option('date');
-        if (!is_string($option) || $option === '') {
+        if (! is_string($option) || $option === '') {
             return CarbonImmutable::now()->startOfDay();
         }
 
@@ -100,6 +108,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
         return [
             (string) RegulationStatus::DITOLAK()->value,
             (string) RegulationStatus::KADALUARSA()->value,
+            (string) RegulationStatus::SELESAI()->value,
         ];
     }
 
@@ -109,6 +118,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
     ): int {
         $query = SantriPermission::query()
             ->where('regulation_status', RegulationStatus::DIJADWALKAN()->value)
+            ->where('permission_status', false)
             ->whereNull('actual_finished_date')
             ->whereNotNull('start_date')
             ->whereDate('start_date', '<=', $cutoffDateString);
@@ -132,6 +142,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
         $terminalStatuses = $this->terminalStatuses();
 
         SantriPermission::query()
+            ->where('permission_status', false)
             ->whereNull('actual_finished_date')
             ->whereNotIn('regulation_status', $terminalStatuses)
             ->where(function ($query) use ($cutoffDateString): void {
@@ -161,26 +172,31 @@ class EvaluateSantriPermissionsDueCommand extends Command
                         : ViolationType::LAMBAT_VERIFIKASI();
 
                     if ($dryRun) {
-                        $updatedCount++;
+                        if (! $permission->is_due) {
+                            $updatedCount++;
+                        }
                         $violationsUpserted++;
 
                         continue;
                     }
 
                     DB::transaction(function () use ($permission, $violationType, $dayCount, &$updatedCount, &$violationsUpserted): void {
-                        $permission->update([
-                            'is_due' => true,
-                        ]);
-                        $updatedCount++;
+                        if (! $permission->is_due) {
+                            $permission->update([
+                                'is_due' => true,
+                            ]);
+                            $updatedCount++;
+                        }
 
-                        $this->syncViolation(
+                        if ($this->syncViolation(
                             santriPermissionId: (int) $permission->getKey(),
                             santriId: (int) $permission->santri_id,
                             permissionExtensionId: null,
                             violationType: $violationType,
                             dayCount: $dayCount
-                        );
-                        $violationsUpserted++;
+                        )) {
+                            $violationsUpserted++;
+                        }
                     });
                 }
             });
@@ -201,7 +217,8 @@ class EvaluateSantriPermissionsDueCommand extends Command
             ->with('permission')
             ->whereDate('last_new_permission_date', '<', $cutoffDateString)
             ->whereHas('permission', function ($query) use ($terminalStatuses): void {
-                $query->whereNull('actual_finished_date')
+                $query->where('permission_status', false)
+                    ->whereNull('actual_finished_date')
                     ->whereNotIn('regulation_status', $terminalStatuses);
             })
             ->whereRaw('permission_extensions.renewal_cycle = (
@@ -215,7 +232,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
                 foreach ($extensions as $extension) {
                     /** @var PermissionExtension $extension */
                     $permission = $extension->permission;
-                    if (!$permission instanceof SantriPermission) {
+                    if (! $permission instanceof SantriPermission || $extension->last_new_permission_date === null) {
                         continue;
                     }
 
@@ -223,34 +240,88 @@ class EvaluateSantriPermissionsDueCommand extends Command
                     $dayCount = max(1, (int) $deadline->diffInDays($referenceDate, false));
 
                     if ($dryRun) {
-                        $updatedCount++;
+                        if (! $extension->is_due || ! $permission->is_due) {
+                            $updatedCount++;
+                        }
                         $violationsUpserted++;
 
                         continue;
                     }
 
                     DB::transaction(function () use ($extension, $permission, $dayCount, &$updatedCount, &$violationsUpserted): void {
-                        $extension->update([
-                            'is_due' => true,
-                        ]);
-                        $permission->update([
-                            'is_due' => true,
-                        ]);
-                        $updatedCount++;
+                        $changed = false;
 
-                        $this->syncViolation(
+                        if (! $extension->is_due) {
+                            $extension->update(['is_due' => true]);
+                            $changed = true;
+                        }
+
+                        if (! $permission->is_due) {
+                            $permission->update(['is_due' => true]);
+                            $changed = true;
+                        }
+
+                        if ($changed) {
+                            $updatedCount++;
+                        }
+
+                        if ($this->syncViolation(
                             santriPermissionId: (int) $extension->santri_permission_id,
                             santriId: (int) $permission->santri_id,
                             permissionExtensionId: (int) $extension->getKey(),
                             violationType: ViolationType::LAMBAT_PERPANJANG(),
                             dayCount: $dayCount
-                        );
-                        $violationsUpserted++;
+                        )) {
+                            $violationsUpserted++;
+                        }
                     });
                 }
             });
 
         return $updatedCount;
+    }
+
+    /**
+     * Menonaktifkan surat izin aktif milik perizinan yang sudah selesai, terhapus,
+     * berstatus terminal, jatuh tempo, atau melewati batas akhir efektif.
+     */
+    private function deactivateInvalidPermissionLetters(
+        string $cutoffDateString,
+        bool $dryRun
+    ): int {
+        $terminalStatuses = $this->terminalStatuses();
+
+        $query = PermissionLetter::query()
+            ->where('status', true)
+            ->where(function ($outer) use ($terminalStatuses, $cutoffDateString): void {
+                $outer->whereDoesntHave('permission')
+                    ->orWhereHas('permission', function ($permission) use ($terminalStatuses, $cutoffDateString): void {
+                        // Dibungkus nested where agar kondisi OR tetap terkurung di dalam EXISTS
+                        $permission->where(function ($cond) use ($terminalStatuses, $cutoffDateString): void {
+                            $cond->where('permission_status', true)
+                                ->orWhereNotNull('actual_finished_date')
+                                ->orWhereIn('regulation_status', $terminalStatuses)
+                                ->orWhere('is_due', true)
+                                ->orWhere(function ($sub) use ($cutoffDateString): void {
+                                    $sub->whereNotNull('effective_end_date')
+                                        ->whereDate('effective_end_date', '<', $cutoffDateString);
+                                })
+                                ->orWhere(function ($sub) use ($cutoffDateString): void {
+                                    $sub->whereNull('effective_end_date')
+                                        ->whereNotNull('last_date')
+                                        ->whereDate('last_date', '<', $cutoffDateString);
+                                });
+                        });
+                    });
+            });
+
+        if ($dryRun) {
+            return $query->count();
+        }
+
+        return $query->update([
+            'status' => false,
+        ]);
     }
 
     private function syncViolation(
@@ -259,27 +330,32 @@ class EvaluateSantriPermissionsDueCommand extends Command
         ?int $permissionExtensionId,
         ViolationType $violationType,
         int $dayCount
-    ): void {
+    ): bool {
         $existing = SantriViolation::query()
             ->where('santri_permission_id', $santriPermissionId)
             ->where('violation_type', $violationType->value)
             ->when(
                 $permissionExtensionId !== null,
-                fn($query) => $query->where('permission_extension_id', $permissionExtensionId),
-                fn($query) => $query->whereNull('permission_extension_id')
+                fn ($query) => $query->where('permission_extension_id', $permissionExtensionId),
+                fn ($query) => $query->whereNull('permission_extension_id')
             )
             ->first();
 
         if ($existing instanceof SantriViolation) {
             if ($existing->is_verified) {
-                return;
+                return false;
+            }
+
+            $newDayCount = max((int) ($existing->day_count ?? 0), $dayCount);
+            if ($newDayCount === (int) ($existing->day_count ?? 0)) {
+                return false;
             }
 
             $existing->update([
-                'day_count' => max((int) ($existing->day_count ?? 0), $dayCount),
+                'day_count' => $newDayCount,
             ]);
 
-            return;
+            return true;
         }
 
         SantriViolation::create([
@@ -290,5 +366,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
             'day_count' => $dayCount,
             'is_verified' => false,
         ]);
+
+        return true;
     }
 }

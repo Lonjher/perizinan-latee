@@ -56,14 +56,10 @@ class FinishSantriPermissionForm extends Form
 
         $this->validate($rules);
 
-        $regulationStatus = ($this->regulation_status !== null && $this->regulation_status !== '')
-            ? RegulationStatus::from($this->regulation_status)
-            : null;
-
         $updatedPermission = $service->finishPermission(
             permission: $permission,
             actualFinishedDate: (string) $this->actual_finished_date,
-            regulationStatus: $regulationStatus,
+            regulationStatus: RegulationStatus::SELESAI(),
             isExemption: $this->is_exemption,
             exemptionExcuse: $this->exemption_excuse
         );

@@ -71,9 +71,9 @@
             @endcanany
 
             {{-- Data Master --}}
-            @hasanyrole('admin|kamtib|dok')
+            @hasanyrole('admin|kamtib|dok|bk')
                 <flux:sidebar.group :heading="__('Data Master')" class="grid mt-4">
-                    @hasanyrole('admin|kamtib')
+                    @hasanyrole('admin|kamtib|dok|bk')
                         <flux:sidebar.item icon="building-library" href="{{ route('master.formal-institutions.index') }}"
                             :current="request()->is('master/formal-institutions*')" wire:navigate>
                             {{ __('Lembaga Formal') }}
@@ -90,13 +90,16 @@
                             :current="request()->is('master/santris*')" wire:navigate>
                             {{ __('Santri') }}
                         </flux:sidebar.item>
+                    @endhasanyrole
+
+                    @hasanyrole('admin|kamtib')
                         <flux:sidebar.item icon="tag" href="{{ route('master.permission-types.index') }}"
                             :current="request()->is('master/permission-types*')" wire:navigate>
                             {{ __('Jenis Izin') }}
                         </flux:sidebar.item>
                     @endhasanyrole
 
-                    @hasanyrole('admin|kamtib|dok')
+                    @hasanyrole('admin|dok')
                         <flux:sidebar.item icon="heart" href="{{ route('master.service-types.index') }}"
                             :current="request()->is('master/service-types*')" wire:navigate>
                             {{ __('Jenis Layanan') }}

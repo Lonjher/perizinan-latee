@@ -19,29 +19,21 @@ class SantriViolationPolicy
 
     public function create(User $user): bool
     {
-        return $user->can('violations.create');
+        return false;
     }
 
     public function update(User $user, SantriViolation $violation): bool
     {
-        if (! $user->can('violations.update')) {
-            return false;
-        }
-
-        if ($violation->is_verified && ! $user->hasRole('kamtib')) {
-            return false;
-        }
-
-        return true;
+        return false;
     }
 
     public function verify(User $user, SantriViolation $violation): bool
     {
-        return $user->can('violations.verify') && $user->hasRole('kamtib');
+        return false;
     }
 
     public function delete(User $user, SantriViolation $violation): bool
     {
-        return $user->can('violations.delete') && $user->hasRole('kamtib');
+        return false;
     }
 }

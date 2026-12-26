@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ImpersonationController;
 use App\Models\PermissionLetter;
 use Illuminate\Support\Facades\Route;
 
@@ -9,28 +10,20 @@ Route::get('/surat-izin/verifikasi/{token}', function (string $token) {
     $letter = PermissionLetter::query()
         ->with([
             'formalInstitution:id,name',
-            'permission.santri:id,name,nis,area_id,room_number,formal_institution_class_id',
             'permission.santri.area:id,name',
             'permission.santri.formalInstitutionClass:id,name',
             'permission.permissionType:id,name',
-            'permission.serviceType:id,name',
         ])
         ->where('verification_token', $token)
         ->first();
 
-    if (! $letter) {
-        return response()->view('permission-letters.verify', [
-            'letter' => null,
-            'isValid' => false,
-            'token' => $token,
-        ], 404);
-    }
+    $isValid = $letter?->isCurrentlyValid() ?? false;
 
-    return view('permission-letters.verify', [
-        'letter' => $letter,
-        'isValid' => (bool) $letter->status && $letter->permission !== null,
-        'token' => $token,
-    ]);
+    return response()->view(
+        'permission-letters.verify',
+        compact('letter', 'isValid', 'token'),
+        $letter ? 200 : 404
+    );
 })->name('permission-letters.verify');    
     
 Route::middleware(['auth', 'verified'])->group(function () {
@@ -45,7 +38,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('impersonate.start');
     // Data Master (urutan FK)
     Route::prefix('master')->name('master.')->group(function () {
-        Route::middleware('role:admin|kamtib')->group(function () {
+        // Admin penuh; DOK, KAMTIB, BK hanya melihat
+        Route::middleware('role:admin|kamtib|dok|bk')->group(function () {
             Route::livewire('/formal-institutions', 'pages::master.formal-institutions.index')
                 ->name('formal-institutions.index');
             Route::livewire('/classes', 'pages::master.classes.index')
@@ -54,11 +48,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 ->name('areas.index');
             Route::livewire('/santris', 'pages::master.santris.index')
                 ->name('santris.index');
+        });
+
+        // Jenis Izin: hanya Admin & KAMTIB
+        Route::middleware('role:admin|kamtib')->group(function () {
             Route::livewire('/permission-types', 'pages::master.permission-types.index')
                 ->name('permission-types.index');
         });
 
-        Route::middleware('role:admin|kamtib|dok')->group(function () {
+        // Jenis Layanan & Anamnesa: hanya Admin & DOK
+        Route::middleware('role:admin|dok')->group(function () {
             Route::livewire('/service-types', 'pages::master.service-types.index')
                 ->name('service-types.index');
             Route::livewire('/anamnesias', 'pages::master.anamnesias.index')

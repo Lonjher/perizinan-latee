@@ -20,10 +20,31 @@ new class extends Component {
     public function mount(): void
     {
         $this->form->start_date = now()->toDateString();
+
+        $user = auth()->user();
+        if ($user?->hasRole('dok') && ! $user->hasRole('admin')) {
+            $this->form->is_sick = true;
+            $this->form->updatedIsSick(true);
+        } elseif ($user?->hasRole('kamtib') && ! $user->hasRole('admin')) {
+            $this->form->is_sick = false;
+            $this->form->updatedIsSick(false);
+        }
+    }
+
+    #[Computed]
+    public function canToggleIsSick(): bool
+    {
+        $user = auth()->user();
+
+        return (bool) $user?->hasRole('admin');
     }
 
     public function setIsSick(bool $value): void
     {
+        if (! $this->canToggleIsSick) {
+            return;
+        }
+
         $this->form->is_sick = $value;
         $this->form->updatedIsSick($value);
 
@@ -65,6 +86,16 @@ new class extends Component {
     {
         $this->form->reset();
         $this->form->start_date = now()->toDateString();
+
+        $user = auth()->user();
+        if ($user?->hasRole('dok') && ! $user->hasRole('admin')) {
+            $this->form->is_sick = true;
+            $this->form->updatedIsSick(true);
+        } elseif ($user?->hasRole('kamtib') && ! $user->hasRole('admin')) {
+            $this->form->is_sick = false;
+            $this->form->updatedIsSick(false);
+        }
+
         $this->reset('search');
         $this->resetValidation();
     }
@@ -110,6 +141,15 @@ new class extends Component {
 
     public function save(SantriPermissionService $service): void
     {
+        $user = auth()->user();
+        if ($user?->hasRole('dok') && ! $user->hasRole('admin')) {
+            $this->form->is_sick = true;
+        } elseif ($user?->hasRole('kamtib') && ! $user->hasRole('admin')) {
+            $this->form->is_sick = false;
+        }
+
+        $this->authorize('create', [\App\Models\SantriPermission::class, $this->form->is_sick]);
+
         if ($this->form->is_sick) {
             $this->form->santri_permission_type_id = null;
         }
@@ -124,6 +164,8 @@ new class extends Component {
             $this->dispatch('close-create-permission');
         } catch (ValidationException $e) {
             throw $e;
+        } catch (\InvalidArgumentException $e) {
+            Flux::toast(text: $e->getMessage(), variant: 'warning');
         } catch (\Throwable $e) {
             report($e);
             Flux::toast(text: 'Gagal menyimpan pengajuan perizinan.', variant: 'danger');

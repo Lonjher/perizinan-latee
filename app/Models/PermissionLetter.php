@@ -62,4 +62,22 @@ class PermissionLetter extends Model
     {
         return $this->belongsTo(FormalInstitution::class);
     }
+
+    /**
+     * Validitas surat tidak hanya bergantung pada permission_letters.status,
+     * tetapi juga memeriksa status aktual perizinan induknya.
+     */
+    public function isCurrentlyValid(): bool
+    {
+        if (! $this->status) {
+            return false;
+        }
+
+        $permission = $this->permission;
+        if (! $permission) {
+            return false;
+        }
+
+        return $permission->isEffectivelyActive();
+    }
 }

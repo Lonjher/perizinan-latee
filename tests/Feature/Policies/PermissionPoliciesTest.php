@@ -42,7 +42,8 @@ class PermissionPoliciesTest extends TestCase
         return SantriPermission::factory()->create([
             'santri_id' => $santri->id,
             'is_sick' => $isSick,
-            'regulation_status' => RegulationStatus::AKTIF(),
+            'regulation_status' => $finished ? RegulationStatus::SELESAI() : RegulationStatus::AKTIF(),
+            'permission_status' => $finished,
             'actual_finished_date' => $finished ? now()->toDateString() : null,
         ]);
     }
@@ -57,14 +58,20 @@ class PermissionPoliciesTest extends TestCase
         $nonSickPermission = $this->makePermission(isSick: false, finished: false);
         $finishedSickPermission = $this->makePermission(isSick: true, finished: true);
 
-        // viewAny & create
+        // viewAny
         $this->assertTrue(Gate::forUser($dok)->allows('viewAny', SantriPermission::class));
         $this->assertTrue(Gate::forUser($kamtib)->allows('viewAny', SantriPermission::class));
         $this->assertTrue(Gate::forUser($bk)->allows('viewAny', SantriPermission::class));
 
-        $this->assertTrue(Gate::forUser($dok)->allows('create', SantriPermission::class));
-        $this->assertTrue(Gate::forUser($kamtib)->allows('create', SantriPermission::class));
-        $this->assertTrue(Gate::forUser($bk)->allows('create', SantriPermission::class));
+        // create: DOK hanya sakit; KAMTIB hanya non-sakit; BK tidak boleh
+        $this->assertTrue(Gate::forUser($dok)->allows('create', [SantriPermission::class, true]));
+        $this->assertFalse(Gate::forUser($dok)->allows('create', [SantriPermission::class, false]));
+
+        $this->assertFalse(Gate::forUser($kamtib)->allows('create', [SantriPermission::class, true]));
+        $this->assertTrue(Gate::forUser($kamtib)->allows('create', [SantriPermission::class, false]));
+
+        $this->assertFalse(Gate::forUser($bk)->allows('create', [SantriPermission::class, true]));
+        $this->assertFalse(Gate::forUser($bk)->allows('create', [SantriPermission::class, false]));
 
         // update: DOK hanya izin sakit yang belum selesai; KAMTIB semua; BK tidak boleh
         $this->assertTrue(Gate::forUser($dok)->allows('update', $sickPermission));
@@ -106,23 +113,21 @@ class PermissionPoliciesTest extends TestCase
             'santri_permission_id' => $sickPermission->id,
         ]);
 
-        // viewAny & view
+        // viewAny & view: semua boleh lihat
         $this->assertTrue(Gate::forUser($dok)->allows('viewAny', PermissionExtension::class));
         $this->assertTrue(Gate::forUser($kamtib)->allows('view', $extension));
         $this->assertTrue(Gate::forUser($bk)->allows('view', $extension));
 
-        // create dengan konteks permission
-        $this->assertTrue(Gate::forUser($dok)->allows('create', [PermissionExtension::class, $sickPermission]));
-        $this->assertFalse(Gate::forUser($dok)->allows('create', [PermissionExtension::class, $nonSickPermission]));
-        $this->assertFalse(Gate::forUser($dok)->allows('create', [PermissionExtension::class, $finishedPermission]));
-
-        $this->assertTrue(Gate::forUser($bk)->allows('create', [PermissionExtension::class, $nonSickPermission]));
-        $this->assertFalse(Gate::forUser($bk)->allows('create', [PermissionExtension::class, $finishedPermission]));
-
+        // create/update/delete: hanya KAMTIB
+        $this->assertFalse(Gate::forUser($dok)->allows('create', [PermissionExtension::class, $sickPermission]));
+        $this->assertFalse(Gate::forUser($bk)->allows('create', [PermissionExtension::class, $nonSickPermission]));
         $this->assertTrue(Gate::forUser($kamtib)->allows('create', [PermissionExtension::class, $nonSickPermission]));
         $this->assertFalse(Gate::forUser($kamtib)->allows('create', [PermissionExtension::class, $finishedPermission]));
 
-        // delete: hanya KAMTIB
+        $this->assertFalse(Gate::forUser($dok)->allows('update', $extension));
+        $this->assertFalse(Gate::forUser($bk)->allows('update', $extension));
+        $this->assertTrue(Gate::forUser($kamtib)->allows('update', $extension));
+
         $this->assertFalse(Gate::forUser($dok)->allows('delete', $extension));
         $this->assertFalse(Gate::forUser($bk)->allows('delete', $extension));
         $this->assertTrue(Gate::forUser($kamtib)->allows('delete', $extension));
@@ -142,26 +147,20 @@ class PermissionPoliciesTest extends TestCase
             'is_verified' => false,
         ]);
 
-        // DOK tidak punya akses pelanggaran
-        $this->assertFalse(Gate::forUser($dok)->allows('viewAny', SantriViolation::class));
-        $this->assertFalse(Gate::forUser($dok)->allows('view', $violation));
-        $this->assertFalse(Gate::forUser($dok)->allows('create', SantriViolation::class));
-        $this->assertFalse(Gate::forUser($dok)->allows('update', $violation));
-        $this->assertFalse(Gate::forUser($dok)->allows('verify', $violation));
-        $this->assertFalse(Gate::forUser($dok)->allows('delete', $violation));
+        // DOK, KAMTIB, BK hanya boleh view
+        foreach ([$dok, $kamtib, $bk] as $user) {
+            $this->assertTrue(Gate::forUser($user)->allows('viewAny', SantriViolation::class));
+            $this->assertTrue(Gate::forUser($user)->allows('view', $violation));
+            $this->assertFalse(Gate::forUser($user)->allows('create', SantriViolation::class));
+            $this->assertFalse(Gate::forUser($user)->allows('update', $violation));
+            $this->assertFalse(Gate::forUser($user)->allows('verify', $violation));
+            $this->assertFalse(Gate::forUser($user)->allows('delete', $violation));
+        }
 
-        // BK bisa lihat, buat, dan update, tetapi tidak bisa verify/delete
-        $this->assertTrue(Gate::forUser($bk)->allows('viewAny', SantriViolation::class));
-        $this->assertTrue(Gate::forUser($bk)->allows('view', $violation));
-        $this->assertTrue(Gate::forUser($bk)->allows('create', SantriViolation::class));
-        $this->assertTrue(Gate::forUser($bk)->allows('update', $violation));
-        $this->assertFalse(Gate::forUser($bk)->allows('verify', $violation));
-        $this->assertFalse(Gate::forUser($bk)->allows('delete', $violation));
-
-        // KAMTIB penuh
-        $this->assertTrue(Gate::forUser($kamtib)->allows('viewAny', SantriViolation::class));
-        $this->assertTrue(Gate::forUser($kamtib)->allows('verify', $violation));
-        $this->assertTrue(Gate::forUser($kamtib)->allows('delete', $violation));
+        // Admin penuh lewat Gate::before
+        $admin = $this->makeUserWithRole('admin');
+        $this->assertTrue(Gate::forUser($admin)->allows('verify', $violation));
+        $this->assertTrue(Gate::forUser($admin)->allows('delete', $violation));
     }
 
     public function test_permission_letter_policy_for_dok_kamtib_and_bk(): void
@@ -179,31 +178,26 @@ class PermissionPoliciesTest extends TestCase
             'formal_institution_id' => $institution->id,
         ]);
 
-        $nonSickLetter = PermissionLetter::factory()->create([
-            'santri_permission_id' => $nonSickPermission->id,
-            'formal_institution_id' => $institution->id,
-        ]);
-
-        // viewAny
+        // viewAny: semua boleh lihat
         $this->assertTrue(Gate::forUser($dok)->allows('viewAny', PermissionLetter::class));
         $this->assertTrue(Gate::forUser($kamtib)->allows('viewAny', PermissionLetter::class));
         $this->assertTrue(Gate::forUser($bk)->allows('viewAny', PermissionLetter::class));
 
-        // create: DOK hanya surat sakit; KAMTIB semua; BK tidak boleh
-        $this->assertTrue(Gate::forUser($dok)->allows('create', [PermissionLetter::class, $sickPermission]));
-        $this->assertFalse(Gate::forUser($dok)->allows('create', [PermissionLetter::class, $nonSickPermission]));
-        $this->assertTrue(Gate::forUser($kamtib)->allows('create', [PermissionLetter::class, $nonSickPermission]));
-        $this->assertFalse(Gate::forUser($bk)->allows('create', [PermissionLetter::class, $sickPermission]));
+        // create/update/print/delete: hanya BK
+        $this->assertFalse(Gate::forUser($dok)->allows('create', [PermissionLetter::class, $sickPermission]));
+        $this->assertFalse(Gate::forUser($kamtib)->allows('create', [PermissionLetter::class, $nonSickPermission]));
+        $this->assertTrue(Gate::forUser($bk)->allows('create', [PermissionLetter::class, $sickPermission]));
 
-        // print: DOK hanya surat sakit; KAMTIB semua; BK tidak boleh
-        $this->assertTrue(Gate::forUser($dok)->allows('print', $sickLetter));
-        $this->assertFalse(Gate::forUser($dok)->allows('print', $nonSickLetter));
-        $this->assertTrue(Gate::forUser($kamtib)->allows('print', $nonSickLetter));
-        $this->assertFalse(Gate::forUser($bk)->allows('print', $sickLetter));
+        $this->assertFalse(Gate::forUser($dok)->allows('update', $sickLetter));
+        $this->assertFalse(Gate::forUser($kamtib)->allows('update', $sickLetter));
+        $this->assertTrue(Gate::forUser($bk)->allows('update', $sickLetter));
 
-        // delete: hanya KAMTIB
+        $this->assertFalse(Gate::forUser($dok)->allows('print', $sickLetter));
+        $this->assertFalse(Gate::forUser($kamtib)->allows('print', $sickLetter));
+        $this->assertTrue(Gate::forUser($bk)->allows('print', $sickLetter));
+
         $this->assertFalse(Gate::forUser($dok)->allows('delete', $sickLetter));
-        $this->assertFalse(Gate::forUser($bk)->allows('delete', $sickLetter));
-        $this->assertTrue(Gate::forUser($kamtib)->allows('delete', $sickLetter));
+        $this->assertFalse(Gate::forUser($kamtib)->allows('delete', $sickLetter));
+        $this->assertTrue(Gate::forUser($bk)->allows('delete', $sickLetter));
     }
 }

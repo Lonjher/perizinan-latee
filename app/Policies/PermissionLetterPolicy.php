@@ -20,7 +20,7 @@ class PermissionLetterPolicy
 
     public function create(User $user, ?SantriPermission $permission = null): bool
     {
-        if (! $user->can('permission-letters.create')) {
+        if (! $user->can('permission-letters.create') || ! $user->hasRole('bk')) {
             return false;
         }
 
@@ -30,32 +30,21 @@ class PermissionLetterPolicy
             }
         }
 
-        if ($user->hasRole('kamtib')) {
-            return true;
-        }
+        return true;
+    }
 
-        if ($user->hasRole('dok')) {
-            return $permission === null || (bool) $permission->is_sick;
-        }
-
-        return false;
+    public function update(User $user, PermissionLetter $letter): bool
+    {
+        return $user->can('permission-letters.update') && $user->hasRole('bk');
     }
 
     public function print(User $user, PermissionLetter $letter): bool
     {
-        if (! $user->can('permission-letters.print')) {
-            return false;
-        }
-
-        if ($user->hasRole('kamtib')) {
-            return true;
-        }
-
-        return $user->hasRole('dok') && (bool) $letter->permission?->is_sick;
+        return $user->can('permission-letters.print') && $user->hasRole('bk');
     }
 
     public function delete(User $user, PermissionLetter $letter): bool
     {
-        return $user->can('permission-letters.delete') && $user->hasRole('kamtib');
+        return $user->can('permission-letters.delete') && $user->hasRole('bk');
     }
 }
