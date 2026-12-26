@@ -112,10 +112,10 @@
             {{-- Administrasi --}}
             @role('admin')
                 <flux:sidebar.group :heading="__('Administrasi')" class="grid mt-4">
-                    <flux:sidebar.item icon="users" href="#" :current="request()->is('admin/users*')" wire:navigate>
+                    <flux:sidebar.item icon="users" href="{{ route('admin.users.index') }}" :current="request()->is('admin/users*')" wire:navigate>
                         {{ __('Pengguna') }}
                     </flux:sidebar.item>
-                    <flux:sidebar.item icon="key" href="#" :current="request()->is('admin/roles*')" wire:navigate>
+                    <flux:sidebar.item icon="key" href="{{ route('admin.roles.index') }}" :current="request()->is('admin/roles*')" wire:navigate>
                         {{ __('Peran & Akses') }}
                     </flux:sidebar.item>
                 </flux:sidebar.group>
