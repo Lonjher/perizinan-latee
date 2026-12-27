@@ -27,6 +27,8 @@ new class extends Component {
             ])
             ->findOrFail($id);
 
+        $this->authorize('update', $letter);
+
         $this->form->setLetter($letter);
         $this->santriName = $letter->permission?->santri?->name ?? '—';
         $this->santriNis = $letter->permission?->santri?->nis ?? '—';
@@ -35,6 +37,9 @@ new class extends Component {
 
     public function save(PermissionLetterService $service): void
     {
+        $letter = PermissionLetter::query()->findOrFail($this->form->letterId);
+        $this->authorize('update', $letter);
+
         try {
             $this->form->save($service);
 

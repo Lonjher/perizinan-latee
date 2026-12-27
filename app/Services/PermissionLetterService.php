@@ -192,10 +192,104 @@ class PermissionLetterService
             $effectiveDate
         );
 
-        return Excel::download(
+        $response = Excel::download(
             new PermissionLettersExport($letters, $institution->name),
             $fileName
         );
+
+        // Tandai surat sebagai sudah dicetak/diekspor (print_count & last_printed_at)
+        $this->recordPrintBulk($letters->pluck('id')->all());
+
+        return $response;
+    }
+
+    /**
+     * Mengambil surat izin valid berdasarkan daftar ID surat yang dipilih.
+     *
+     * @param  array<int, int|string>  $letterIds
+     * @return Collection<int, PermissionLetter>
+     */
+    public function getLettersByIds(array $letterIds): Collection
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $letterIds))));
+        if ($ids === []) {
+            return collect();
+        }
+
+        return PermissionLetter::query()
+            ->with([
+                'formalInstitution:id,name',
+                'permission.santri:id,name,nis,area_id,room_number,formal_institution_class_id',
+                'permission.santri.area:id,name',
+                'permission.santri.formalInstitutionClass:id,name',
+                'permission.permissionType:id,name',
+                'permission.serviceType:id,name',
+                'permission.anamnesias:id,name',
+                'permission.extensions' => fn ($q) => $q->orderByDesc('renewal_cycle'),
+            ])
+            ->whereIn('id', $ids)
+            ->get()
+            ->filter(fn (PermissionLetter $l) => $l->isCurrentlyValid())
+            ->sortBy(fn (PermissionLetter $l) => $l->permission?->santri?->name ?? '')
+            ->values();
+    }
+
+    /**
+     * Bulk export PDF berdasarkan surat perizinan santri yang dipilih.
+     *
+     * @param  array<int, int|string>  $letterIds
+     */
+    public function exportSelectedPdf(array $letterIds): ?StreamedResponse
+    {
+        $letters = $this->getLettersByIds($letterIds);
+        if ($letters->isEmpty()) {
+            return null;
+        }
+
+        $first = $letters->first();
+        $fileName = sprintf('surat-izin-bulk-%s.pdf', now()->format('Ymd-His'));
+
+        $base64 = Pdf::view('pdf.permission-letters', [
+            'institution' => $first?->formalInstitution,
+            'effectiveDate' => now()->toDateString(),
+            'letters' => $letters,
+            'service' => $this,
+        ])
+            ->format('a4')
+            ->margins(20, 22, 20, 22)
+            ->base64();
+
+        $this->recordPrintBulk($letters->pluck('id')->all());
+
+        return response()->streamDownload(
+            fn () => print (base64_decode($base64)),
+            $fileName,
+            ['Content-Type' => 'application/pdf']
+        );
+    }
+
+    /**
+     * Bulk export Excel berdasarkan surat perizinan santri yang dipilih.
+     *
+     * @param  array<int, int|string>  $letterIds
+     */
+    public function exportSelectedExcel(array $letterIds): ?BinaryFileResponse
+    {
+        $letters = $this->getLettersByIds($letterIds);
+        if ($letters->isEmpty()) {
+            return null;
+        }
+
+        $fileName = sprintf('data-izin-bulk-%s.xlsx', now()->format('Ymd-His'));
+
+        $response = Excel::download(
+            new PermissionLettersExport($letters, 'Surat Izin Terpilih'),
+            $fileName
+        );
+
+        $this->recordPrintBulk($letters->pluck('id')->all());
+
+        return $response;
     }
 
     /**

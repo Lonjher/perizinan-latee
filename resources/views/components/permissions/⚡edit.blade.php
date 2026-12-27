@@ -29,8 +29,14 @@ new class extends Component {
 
     public ?string $santriRoom = null;
 
+    public bool $originalIsHome = false;
+
     public function setIsSick(bool $value): void
     {
+        if (! auth()->user()?->hasRole('admin')) {
+            return;
+        }
+
         $this->form->is_sick = $value;
         $this->form->updatedIsSick($value);
 
@@ -98,6 +104,7 @@ new class extends Component {
         $this->form->santri_id = $permission->santri_id;
         $this->form->is_sick = (bool) $permission->is_sick;
         $this->form->is_home = (bool) $permission->is_home;
+        $this->originalIsHome = (bool) $permission->is_home;
         $this->form->service_type_id = $permission->service_type_id;
         $this->form->santri_permission_type_id = $permission->santri_permission_type_id;
         $this->form->note_necessity = $permission->note_necessity;
@@ -182,10 +189,12 @@ new class extends Component {
 
             if ($transitionedToHome) {
                 $tpToPDate = $tpToPDate ?? now()->toDateString();
-                $regulationStatus = RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB();
+                if ((bool) $data['is_sick']) {
+                    $regulationStatus = RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB();
+                }
             }
 
-            $permission->update([
+            $updatePayload = [
                 'is_sick' => $data['is_sick'],
                 'is_home' => $data['is_home'],
                 'service_type_id' => $data['is_sick'] ? $data['service_type_id'] : null,
@@ -199,7 +208,14 @@ new class extends Component {
                 'applicant_phone_number' => $data['applicant_phone_number'] ?? null,
                 'regulation_status' => $regulationStatus,
                 'rejection_excuse' => $data['rejection_excuse'] ?? null,
-            ]);
+            ];
+
+            // Sinkronkan effective_end_date jika belum ada riwayat perpanjangan
+            if (! $permission->extensions()->exists()) {
+                $updatePayload['effective_end_date'] = $data['last_date'] ?? null;
+            }
+
+            $permission->update($updatePayload);
 
             $syncData = [];
             if ($data['is_sick']) {
@@ -211,7 +227,9 @@ new class extends Component {
 
             Flux::toast(
                 text: $transitionedToHome
-                    ? 'Perizinan dialihkan ke Pulang (TP → P) dan menunggu verifikasi KAMTIB.'
+                    ? ((bool) $data['is_sick']
+                        ? 'Perizinan dialihkan ke Pulang (TP → P) dan menunggu verifikasi KAMTIB.'
+                        : 'Perizinan dialihkan ke Pulang (TP → P).')
                     : 'Perizinan santri berhasil diperbarui.',
                 variant: 'success'
             );
@@ -333,6 +351,21 @@ new class extends Component {
                                     <div class="absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow transition-transform peer-checked:translate-x-4"></div>
                                 </div>
                             </label>
+
+                            @if (! $originalIsHome && $form->is_home)
+                                <div class="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                                    <strong>Peralihan Tidak Pulang → Pulang:</strong>
+                                    tanggal peralihan (<code>tp_to_p_date</code>) akan dicatat otomatis saat disimpan tanpa membuat data baru.
+                                    @if ($form->is_sick)
+                                        Status akan berubah ke <strong>Menunggu Verifikasi KAMTIB</strong>.
+                                    @endif
+                                </div>
+                            @elseif ($form->tp_to_p_date)
+                                <div class="rounded-xl border border-amber-200/70 bg-amber-50/40 px-3 py-1.5 text-[10.5px] text-amber-700 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-300">
+                                    Riwayat: dialihkan dari Tidak Pulang → Pulang pada
+                                    <strong>{{ \Illuminate\Support\Carbon::parse($form->tp_to_p_date)->format('d/m/Y') }}</strong>.
+                                </div>
+                            @endif
 
                             {{-- Toggle Kategori --}}
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">

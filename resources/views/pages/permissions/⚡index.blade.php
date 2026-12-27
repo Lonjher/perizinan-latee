@@ -240,13 +240,15 @@ new #[Title('Perizinan Santri')]
             @endif
         </div>
 
-        <div class="shrink-0">
-            <flux:button variant="primary" size="sm" icon="plus" x-data
-                class="w-full sm:w-auto !bg-sky-600 hover:!bg-sky-700 dark:!bg-sky-500 dark:hover:!bg-sky-400 shadow-sm shadow-sky-500/20"
-                x-on:click="$dispatch('open-create-permission')">
-                Buat Perizinan
-            </flux:button>
-        </div>
+        @can('create', \App\Models\SantriPermission::class)
+            <div class="shrink-0">
+                <flux:button variant="primary" size="sm" icon="plus" x-data
+                    class="w-full sm:w-auto !bg-sky-600 hover:!bg-sky-700 dark:!bg-sky-500 dark:hover:!bg-sky-400 shadow-sm shadow-sky-500/20"
+                    x-on:click="$dispatch('open-create-permission')">
+                    Buat Perizinan
+                </flux:button>
+            </div>
+        @endcan
     </div>
 
     {{-- Table Card --}}

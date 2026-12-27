@@ -39,6 +39,8 @@ new class extends Component {
             ->with(['santri:id,name,nis'])
             ->findOrFail($id);
 
+        $this->authorize('create', [\App\Models\PermissionExtension::class, $permission]);
+
         $this->permissionId = $permission->id;
         $this->santriName = $permission->santri?->name ?? '—';
         $this->santriNis = $permission->santri?->nis ?? '—';

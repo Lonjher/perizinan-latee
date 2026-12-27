@@ -35,7 +35,7 @@ class PermissionLetterPolicy
 
     public function update(User $user, PermissionLetter $letter): bool
     {
-        return $user->can('permission-letters.update') && $user->hasRole('bk');
+        return false;
     }
 
     public function print(User $user, PermissionLetter $letter): bool
@@ -45,6 +45,6 @@ class PermissionLetterPolicy
 
     public function delete(User $user, PermissionLetter $letter): bool
     {
-        return $user->can('permission-letters.delete') && $user->hasRole('bk');
+        return false;
     }
 }

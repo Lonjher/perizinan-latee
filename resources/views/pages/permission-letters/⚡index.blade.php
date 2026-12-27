@@ -35,6 +35,9 @@ new #[Title('Surat Izin Santri')]
 
     public int $exportDoneCount = 0;
 
+    /** @var array<int, string|int> */
+    public array $selectedLetterIds = [];
+
     public string $exportEffectiveDate = '';
 
     public string $exportFormat = 'pdf'; // 'pdf' | 'excel'
@@ -78,6 +81,7 @@ new #[Title('Surat Izin Santri')]
             . ($summary['missing_institution'] > 0 ? ", {$summary['missing_institution']} santri belum punya sekolah." : '.');
 
         Flux::toast(text: $text, variant: $variant);
+        $this->resetPage();
         unset($this->letters);
         unset($this->stats);
     }
@@ -211,6 +215,38 @@ new #[Title('Surat Izin Santri')]
         unset($this->stats);
     }
 
+    public function exportSelected(string $format, PermissionLetterService $service)
+    {
+        $this->authorize('create', \App\Models\PermissionLetter::class);
+
+        if (empty($this->selectedLetterIds)) {
+            Flux::toast(text: 'Pilih minimal satu surat izin terlebih dahulu.', variant: 'warning');
+
+            return null;
+        }
+
+        $response = $format === 'excel'
+            ? $service->exportSelectedExcel($this->selectedLetterIds)
+            : $service->exportSelectedPdf($this->selectedLetterIds);
+
+        if (! $response) {
+            Flux::toast(text: 'Tidak ada surat izin aktif yang valid dari pilihan Anda.', variant: 'warning');
+
+            return null;
+        }
+
+        $this->selectedLetterIds = [];
+        unset($this->letters);
+        unset($this->stats);
+
+        return $response;
+    }
+
+    public function clearSelection(): void
+    {
+        $this->selectedLetterIds = [];
+    }
+
     #[Computed]
     public function institutions(): Collection
     {
@@ -254,6 +290,8 @@ new #[Title('Surat Izin Santri')]
             ->when($this->institutionFilter !== '', fn ($q) => $q->where('formal_institution_id', $this->institutionFilter))
             ->when($this->statusFilter === 'valid', fn ($q) => $q->where('status', true))
             ->when($this->statusFilter === 'revoked', fn ($q) => $q->where('status', false))
+            ->orderByDesc('status')
+            ->orderByDesc('effective_date')
             ->latest()
             ->paginate(10);
     }
@@ -347,6 +385,26 @@ new #[Title('Surat Izin Santri')]
 
         <div class="shrink-0 flex flex-wrap items-center gap-2">
             @can('create', \App\Models\PermissionLetter::class)
+                @if (count($selectedLetterIds) > 0)
+                    <div class="flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 dark:border-sky-800 dark:bg-sky-950/40">
+                        <span class="text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                            {{ count($selectedLetterIds) }} dipilih
+                        </span>
+                        <flux:button variant="ghost" size="xs" icon="document-text"
+                            wire:click="exportSelected('pdf')"
+                            wire:loading.attr="disabled">
+                            PDF
+                        </flux:button>
+                        <flux:button variant="ghost" size="xs" icon="table-cells"
+                            wire:click="exportSelected('excel')"
+                            wire:loading.attr="disabled">
+                            Excel
+                        </flux:button>
+                        <flux:button variant="ghost" size="xs" icon="x-mark"
+                            wire:click="clearSelection" />
+                    </div>
+                @endif
+
                 <flux:button variant="outline" size="sm" icon="arrow-down-tray"
                     wire:click="openExportModal"
                     class="w-full sm:w-auto">
@@ -371,6 +429,9 @@ new #[Title('Surat Izin Santri')]
             <table class="w-full text-left text-xs">
                 <thead class="border-b border-slate-200 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400">
                     <tr>
+                        @can('create', \App\Models\PermissionLetter::class)
+                            <th class="w-10 px-3 py-3 text-center"></th>
+                        @endcan
                         <th class="w-12 px-4 py-3 font-semibold text-center">No</th>
                         <th class="px-4 py-3 font-semibold">Santri</th>
                         <th class="px-4 py-3 font-semibold">Lembaga Formal</th>
@@ -388,6 +449,15 @@ new #[Title('Surat Izin Santri')]
                             x-data
                             x-on:click="$dispatch('open-detail-letter', { id: {{ $letter->id }} })"
                             class="group cursor-pointer hover:bg-sky-50/50 dark:hover:bg-slate-800/50 transition-colors">
+
+                            @can('create', \App\Models\PermissionLetter::class)
+                                <td class="px-3 py-3 text-center" @click.stop>
+                                    <input type="checkbox"
+                                        wire:model.live="selectedLetterIds"
+                                        value="{{ $letter->id }}"
+                                        class="size-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500 dark:border-zinc-600 dark:bg-zinc-800" />
+                                </td>
+                            @endcan
 
                             <td class="px-4 py-3 text-center font-mono text-[11px] text-slate-400 dark:text-slate-500">
                                 {{ ($this->letters->firstItem() ?? 1) + $loop->index }}

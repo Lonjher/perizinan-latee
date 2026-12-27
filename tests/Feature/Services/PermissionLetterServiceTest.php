@@ -46,4 +46,66 @@ class PermissionLetterServiceTest extends TestCase
 
         $this->assertSame(1, (int) $updated->print_count);
     }
+
+    public function test_service_increments_print_count_when_exported_to_excel(): void
+    {
+        $institution = FormalInstitution::factory()->create();
+        $permission = SantriPermission::factory()->create();
+        $effectiveDate = now()->toDateString();
+
+        $letter = PermissionLetter::factory()->create([
+            'santri_permission_id' => $permission->id,
+            'formal_institution_id' => $institution->id,
+            'effective_date' => $effectiveDate,
+            'status' => true,
+            'print_count' => 0,
+            'last_printed_at' => null,
+        ]);
+
+        $response = app(PermissionLetterService::class)->exportExcel($institution->id, $effectiveDate);
+
+        $this->assertNotNull($response);
+
+        $fresh = $letter->fresh();
+        $this->assertSame(1, (int) $fresh?->print_count);
+        $this->assertNotNull($fresh?->last_printed_at);
+    }
+
+    public function test_service_bulk_exports_only_valid_selected_letters(): void
+    {
+        $activePermission = SantriPermission::factory()->create([
+            'regulation_status' => \App\Enums\RegulationStatus::AKTIF(),
+            'permission_status' => false,
+            'actual_finished_date' => null,
+            'effective_end_date' => now()->addDays(2)->toDateString(),
+            'is_due' => false,
+        ]);
+
+        $finishedPermission = SantriPermission::factory()->create([
+            'regulation_status' => \App\Enums\RegulationStatus::SELESAI(),
+            'permission_status' => true,
+            'actual_finished_date' => now()->toDateString(),
+        ]);
+
+        $validLetter = PermissionLetter::factory()->create([
+            'santri_permission_id' => $activePermission->id,
+            'status' => true,
+            'print_count' => 0,
+        ]);
+
+        $invalidLetter = PermissionLetter::factory()->create([
+            'santri_permission_id' => $finishedPermission->id,
+            'status' => true,
+            'print_count' => 0,
+        ]);
+
+        $response = app(PermissionLetterService::class)->exportSelectedExcel([
+            $validLetter->id,
+            $invalidLetter->id,
+        ]);
+
+        $this->assertNotNull($response);
+        $this->assertSame(1, (int) $validLetter->fresh()?->print_count);
+        $this->assertSame(0, (int) $invalidLetter->fresh()?->print_count);
+    }
 }

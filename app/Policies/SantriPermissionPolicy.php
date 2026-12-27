@@ -71,12 +71,16 @@ class SantriPermissionPolicy
             return true;
         }
 
-        return $user->hasRole('dok') && (bool) $permission->is_sick;
+        if ($user->hasAnyRole(['dok', 'bk'])) {
+            return (bool) $permission->is_sick && ! (bool) $permission->is_home;
+        }
+
+        return false;
     }
 
     public function delete(User $user, SantriPermission $permission): bool
     {
-        if (! $user->can('permissions.delete')) {
+        if (! $user->can('permissions.delete') || $permission->isFinished()) {
             return false;
         }
 
@@ -85,7 +89,7 @@ class SantriPermissionPolicy
         }
 
         if ($user->hasRole('dok')) {
-            return (bool) $permission->is_sick && $permission->actual_finished_date === null;
+            return (bool) $permission->is_sick;
         }
 
         return false;
