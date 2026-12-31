@@ -35,10 +35,6 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureDefaults();
         
-        Gate::before(
-            fn (User $user, string $ability): ?bool => $user->hasRole('admin') ? true : null
-        );
-        
         Gate::policy(SantriPermission::class, SantriPermissionPolicy::class);
         Gate::policy(PermissionExtension::class, PermissionExtensionPolicy::class);
         Gate::policy(SantriViolation::class, SantriViolationPolicy::class);

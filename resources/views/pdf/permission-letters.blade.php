@@ -250,7 +250,7 @@
                 @endif
                 <div class="letterhead-text">
                     <h1>Pondok Pesantren Annuqayah Latee</h1>
-                    <p>Guluk-Guluk, Sumenep, Jawa Timur · Tujuan: {{ $institution->name }}</p>
+                    <p>Guluk-Guluk, Sumenep, Jawa Timur · Tujuan: {{ $letter->formalInstitution?->name ?? $institution->name }}</p>
                 </div>
             </div>
 

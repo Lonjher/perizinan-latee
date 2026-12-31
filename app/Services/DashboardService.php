@@ -131,6 +131,14 @@ class DashboardService
      */
     private function bucketSql(string $column, string $granularity): string
     {
+        if (DB::getDriverName() === 'sqlite') {
+            return match ($granularity) {
+                'day' => "strftime('%Y-%m-%d', {$column})",
+                'week' => "strftime('%Y-%m-%d', date({$column}, '-' || ((strftime('%w', {$column}) + 6) % 7) || ' days'))",
+                default => "strftime('%Y-%m', {$column})",
+            };
+        }
+
         return match ($granularity) {
             'day' => "DATE_FORMAT({$column}, '%Y-%m-%d')",
             'week' => "DATE_FORMAT(DATE_SUB(DATE({$column}), INTERVAL WEEKDAY({$column}) DAY), '%Y-%m-%d')",
@@ -251,17 +259,18 @@ class DashboardService
 
         // Ringkasan Master Data (semua waktu)
         $master = [
-            'total_santris' => DB::table('santris')->count(),
-            'active_santris' => DB::table('santris')->where('status', true)->count(),
-            'total_areas' => DB::table('areas')->count(),
-            'total_institutions' => DB::table('formal_institutions')->count(),
-            'total_classes' => DB::table('formal_institution_classes')->count(),
+            'total_santris' => DB::table('santris')->whereNull('deleted_at')->count(),
+            'active_santris' => DB::table('santris')->whereNull('deleted_at')->where('status', true)->count(),
+            'total_areas' => DB::table('areas')->whereNull('deleted_at')->count(),
+            'total_institutions' => DB::table('formal_institutions')->whereNull('deleted_at')->count(),
+            'total_classes' => DB::table('formal_institution_classes')->whereNull('deleted_at')->count(),
             'active_users' => DB::table('users')->where('is_active', true)->count(),
         ];
 
         // KPI Lintas Divisi (mengikuti filter periode)
         $permStats = DB::table('santri_permissions as sp')
             ->when($from && $to, fn ($q) => $q->whereBetween('sp.start_date', [$from->toDateString(), $to->toDateString()]))
+            ->whereNull('sp.deleted_at')
             ->selectRaw('COUNT(sp.id) as total')
             ->selectRaw('SUM(CASE WHEN sp.is_sick = 1 THEN 1 ELSE 0 END) as sick_total')
             ->selectRaw('SUM(CASE WHEN sp.is_sick = 0 THEN 1 ELSE 0 END) as non_sick_total')
@@ -271,10 +280,14 @@ class DashboardService
 
         $pendingVerificationCount = DB::table('santri_permissions')
             ->where('regulation_status', 'menunggu_verifikasi_kamtib')
+            ->where('permission_status', false)
+            ->whereNull('actual_finished_date')
+            ->whereNull('deleted_at')
             ->count();
 
         $violationStats = DB::table('santri_violations as v')
             ->when($from && $to, fn ($q) => $q->whereBetween('v.created_at', [$from->startOfDay(), $to->endOfDay()]))
+            ->whereNull('v.deleted_at')
             ->selectRaw('COUNT(v.id) as total')
             ->selectRaw('SUM(CASE WHEN v.is_verified = 0 THEN 1 ELSE 0 END) as unverified')
             ->selectRaw('SUM(CASE WHEN v.is_exemption = 1 THEN 1 ELSE 0 END) as exempted')
@@ -282,6 +295,7 @@ class DashboardService
 
         $extensionCount = DB::table('permission_extensions')
             ->when($from && $to, fn ($q) => $q->whereBetween('created_at', [$from->startOfDay(), $to->endOfDay()]))
+            ->whereNull('deleted_at')
             ->count();
 
         $letterStats = DB::table('permission_letters')
@@ -743,6 +757,8 @@ class DashboardService
         $pendingVerifications = SantriPermission::query()
             ->with(['santri.area:id,name', 'santri.formalInstitutionClass:id,name', 'permissionType:id,name', 'serviceType:id,name'])
             ->where('regulation_status', 'menunggu_verifikasi_kamtib')
+            ->where('permission_status', false)
+            ->whereNull('actual_finished_date')
             ->when($areaId, fn ($q) => $q->whereHas('santri', fn ($s) => $s->where('area_id', $areaId)))
             ->oldest('created_at')
             ->limit(10)
@@ -750,6 +766,8 @@ class DashboardService
 
         $pendingCount = SantriPermission::query()
             ->where('regulation_status', 'menunggu_verifikasi_kamtib')
+            ->where('permission_status', false)
+            ->whereNull('actual_finished_date')
             ->when($areaId, fn ($q) => $q->whereHas('santri', fn ($s) => $s->where('area_id', $areaId)))
             ->count();
 

@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string $nis
  * @property string $birth_place
  * @property Carbon $birth_date
+ * @property string|null $address
  * @property int $formal_institution_class_id
  * @property int $area_id
  * @property string $room_number
@@ -32,6 +33,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'nis',
     'birth_place',
     'birth_date',
+    'address',
     'formal_institution_class_id',
     'area_id',
     'room_number',

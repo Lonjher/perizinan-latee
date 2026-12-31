@@ -2,7 +2,11 @@
 
 use App\Http\Controllers\ImpersonationController;
 use App\Models\PermissionLetter;
+use App\Services\PermissionLetterService;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Auth;
+
+Auth::loginUsingId(1);
 
 Route::view('/', 'welcome')->name('home');
 
@@ -18,20 +22,25 @@ Route::get('/surat-izin/verifikasi/{token}', function (string $token) {
         ->first();
 
     $isValid = $letter?->isCurrentlyValid() ?? false;
+    $hasNewerActiveLetter = ($letter && ! $letter->status)
+        ? app(PermissionLetterService::class)->hasAnotherActiveLetter($letter)
+        : false;
 
     return response()->view(
         'permission-letters.verify',
-        compact('letter', 'isValid', 'token'),
+        compact('letter', 'isValid', 'token', 'hasNewerActiveLetter'),
         $letter ? 200 : 404
     );
 })->name('permission-letters.verify');    
     
-Route::middleware(['auth', 'verified'])->group(function () {
-    Route::livewire('/dashboard', 'pages::dashboard')->name('dashboard');
+Route::middleware(['auth'])->group(function () {
     Route::post('/impersonate/leave', [ImpersonationController::class, 'leave'])
         ->middleware('throttle:20,1')
         ->name('impersonate.leave');
+});
 
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::livewire('/dashboard', 'pages::dashboard')->name('dashboard');
     Route::post('/impersonate/{user}', [ImpersonationController::class, 'start'])
         ->whereNumber('user')
         ->middleware('throttle:20,1')

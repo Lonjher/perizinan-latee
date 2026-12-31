@@ -1,5 +1,6 @@
 @php
     $state = ! $letter ? 'not_found' : ($isValid ? 'valid' : 'inactive');
+    $replacedByNewer = (bool) ($hasNewerActiveLetter ?? false);
 
     $pageTitle = match ($state) {
         'valid' => __('Surat Izin Valid'),
@@ -221,25 +222,18 @@
                             </div>
                         @else
                             <div class="space-y-4 text-xs">
-                                @if ($permission?->isFinished())
-                                    Masa perizinan terkait surat ini telah <strong>selesai</strong>
-                                    @if ($permission->actual_finished_date)
-                                        pada <strong class="tabular-nums">{{ $permission->actual_finished_date->format('d/m/Y') }}</strong>
-                                    @endif
-                                    dan surat tidak lagi berlaku.
-                                @elseif (! $letter->status)
-                                    Surat ini telah <strong>dicabut / dinonaktifkan</strong> dan tidak dapat digunakan sebagai bukti izin aktif.
-                                @elseif ($permission?->is_due)
-                                    Perizinan ini telah <strong>melewati batas waktu berlaku</strong>. Harap konfirmasi ke KAMTIB.
-                                @else
-                                    Status surat atau regulasi perizinan terkait saat ini sudah <strong>tidak aktif</strong>.
-                                @endif
                                 @if ($state === 'inactive')
                                     <div role="alert" class="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-5 text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-                                        @if (! $letter->status)
+                                        @if ($permission?->isFinished())
+                                            Masa perizinan terkait surat ini telah <strong>selesai</strong>
+                                            @if ($permission->actual_finished_date)
+                                                pada <strong class="tabular-nums">{{ $permission->actual_finished_date->format('d/m/Y') }}</strong>
+                                            @endif
+                                            dan surat tidak lagi berlaku.
+                                        @elseif ($replacedByNewer)
+                                            Surat ini sudah tidak berlaku karena telah <strong>digantikan oleh surat izin yang lebih baru</strong> untuk perizinan yang sama. Harap minta santri menunjukkan surat terbaru.
+                                        @elseif (! $letter->status)
                                             Surat ini telah <strong>dicabut / dinonaktifkan</strong> dan tidak dapat digunakan sebagai bukti izin aktif.
-                                        @elseif ($permission?->permission_status)
-                                            Masa perizinan terkait surat ini telah <strong>selesai</strong>.
                                         @elseif ($permission?->is_due)
                                             Perizinan ini telah <strong>melewati batas waktu berlaku</strong>. Harap konfirmasi ke KAMTIB.
                                         @else
@@ -317,7 +311,7 @@
                                             <div class="text-[10px] font-medium text-slate-500 dark:text-slate-400">Status Regulasi</div>
                                             <div class="mt-0.5">
                                                 <flux:badge size="sm" :color="$isValid ? 'emerald' : 'amber'">
-                                                    {{ $permission->regulation_status?->label ?? '—' }}
+                                                    {{ $permission->isFinished() ? 'Selesai' : ($permission->regulation_status?->label ?? '—') }}
                                                 </flux:badge>
                                             </div>
                                         </div>

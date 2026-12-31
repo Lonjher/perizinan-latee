@@ -37,7 +37,11 @@ new class extends Component {
 
     public function save(PermissionLetterService $service): void
     {
-        $letter = PermissionLetter::query()->findOrFail($this->form->letterId);
+        $letter = $this->form->letter
+            ? PermissionLetter::query()->findOrFail($this->form->letter->getKey())
+            : null;
+
+        abort_unless($letter !== null, 404);
         $this->authorize('update', $letter);
 
         try {
@@ -125,6 +129,15 @@ new class extends Component {
                                     <div class="absolute left-0.5 top-0.5 size-4 rounded-full bg-white shadow transition-transform peer-checked:translate-x-4"></div>
                                 </div>
                             </label>
+                            @error('form.status')
+                                <p class="text-[11px] font-medium text-rose-600 dark:text-rose-400">{{ $message }}</p>
+                            @enderror
+                            @error('status')
+                                <p class="text-[11px] font-medium text-rose-600 dark:text-rose-400">{{ $message }}</p>
+                            @enderror
+                            @error('form.santri_permission_id')
+                                <p class="text-[11px] font-medium text-rose-600 dark:text-rose-400">{{ $message }}</p>
+                            @enderror
                         </div>
                     </div>
 

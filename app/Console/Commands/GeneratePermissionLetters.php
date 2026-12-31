@@ -14,9 +14,11 @@ class GeneratePermissionLetters extends Command
     public function handle(PermissionLetterService $service): int
     {
         $summary = $service->issueActiveLetters($this->option('date'));
+        $deactivated = (int) ($summary['deactivated'] ?? 0);
 
         $this->info(
-            "Selesai: {$summary['created']} dibuat, {$summary['skipped']} dilewati (sudah ada), {$summary['missing_institution']} tanpa sekolah."
+            "Selesai: {$summary['created']} dibuat, {$summary['skipped']} dilewati (sudah ada), "
+            . "{$deactivated} surat lama dinonaktifkan, {$summary['missing_institution']} tanpa sekolah."
         );
 
         return self::SUCCESS;

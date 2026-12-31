@@ -25,7 +25,7 @@ class PermissionExtensionPolicy
         }
 
         if ($permission !== null) {
-            if ($permission->actual_finished_date !== null || $permission->regulation_status->isTerminal()) {
+            if ($permission->isFinished() || $permission->regulation_status->isTerminal()) {
                 return false;
             }
 

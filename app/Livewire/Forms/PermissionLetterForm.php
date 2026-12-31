@@ -7,6 +7,7 @@ use App\Models\PermissionLetter;
 use App\Models\SantriPermission;
 use App\Services\PermissionLetterService;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Livewire\Form;
 
 class PermissionLetterForm extends Form
@@ -55,27 +56,29 @@ class PermissionLetterForm extends Form
     {
         $validated = $this->validate();
 
-        if ($this->letter) {
-            $this->letter->update([
-                'santri_permission_id' => $validated['santri_permission_id'],
-                'formal_institution_id' => $validated['formal_institution_id'],
-                'effective_date' => $validated['effective_date'],
-                'status' => $validated['status'],
-            ]);
-            $record = $this->letter->fresh(['permission', 'formalInstitution']);
-        } else {
-            /** @var SantriPermission $permission */
-            $permission = SantriPermission::query()->findOrFail($validated['santri_permission_id']);
+        try {
+            if ($this->letter) {
+                $record = $service->updateLetter($this->letter, $validated);
+            } else {
+                /** @var SantriPermission $permission */
+                $permission = SantriPermission::query()->findOrFail($validated['santri_permission_id']);
 
-            /** @var FormalInstitution $institution */
-            $institution = FormalInstitution::query()->findOrFail($validated['formal_institution_id']);
+                /** @var FormalInstitution $institution */
+                $institution = FormalInstitution::query()->findOrFail($validated['formal_institution_id']);
 
-            $record = $service->issueLetter(
-                $permission,
-                $institution,
-                $validated['effective_date'],
-                (bool) $validated['status']
-            );
+                $record = $service->issueLetter(
+                    $permission,
+                    $institution,
+                    $validated['effective_date'],
+                    (bool) $validated['status']
+                );
+            }
+        } catch (ValidationException $exception) {
+            $errors = [];
+            foreach ($exception->errors() as $key => $messages) {
+                $errors['form.'.$key] = $messages;
+            }
+            throw ValidationException::withMessages($errors);
         }
 
         $this->reset();

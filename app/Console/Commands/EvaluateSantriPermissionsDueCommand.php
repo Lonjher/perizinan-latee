@@ -145,6 +145,8 @@ class EvaluateSantriPermissionsDueCommand extends Command
             ->where('permission_status', false)
             ->whereNull('actual_finished_date')
             ->whereNotIn('regulation_status', $terminalStatuses)
+            ->where('regulation_status', '!=', RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()->value)
+            ->whereDoesntHave('extensions')
             ->where(function ($query) use ($cutoffDateString): void {
                 $query->where(function ($sub) use ($cutoffDateString): void {
                     $sub->whereNotNull('effective_end_date')
@@ -339,6 +341,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
                 fn ($query) => $query->where('permission_extension_id', $permissionExtensionId),
                 fn ($query) => $query->whereNull('permission_extension_id')
             )
+            ->lockForUpdate()
             ->first();
 
         if ($existing instanceof SantriViolation) {

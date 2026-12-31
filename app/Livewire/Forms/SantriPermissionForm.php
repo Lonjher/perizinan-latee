@@ -10,6 +10,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Form;
 use Spatie\Enum\Laravel\Rules\EnumRule;
+use InvalidArgumentException;
 
 class SantriPermissionForm extends Form
 {
@@ -160,13 +161,19 @@ class SantriPermissionForm extends Form
             ))
             : [];
 
-        $permission = $service->createPermission(
-            [
-                ...$validated,
-                'regulation_status' => $statusEnum,
-            ],
-            $anamnesiaItems
-        );
+        try {
+            $permission = $service->createPermission(
+                [
+                    ...$validated,
+                    'regulation_status' => $statusEnum,
+                ],
+                $anamnesiaItems
+            );
+        } catch (InvalidArgumentException $exception) {
+            throw ValidationException::withMessages([
+                'form.santri_id' => $exception->getMessage(),
+            ]);
+        }
 
         $this->reset();
 

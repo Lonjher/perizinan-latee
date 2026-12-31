@@ -78,6 +78,7 @@ new #[Title('Surat Izin Santri')]
 
         $variant = $summary['created'] > 0 ? 'success' : 'warning';
         $text = "{$summary['created']} surat dibuat, {$summary['skipped']} dilewati (sudah ada)"
+            . ($summary['deactivated'] > 0 ? ", {$summary['deactivated']} surat lama dinonaktifkan" : '')
             . ($summary['missing_institution'] > 0 ? ", {$summary['missing_institution']} santri belum punya sekolah." : '.');
 
         Flux::toast(text: $text, variant: $variant);
@@ -272,7 +273,7 @@ new #[Title('Surat Izin Santri')]
         return PermissionLetter::query()
             ->with([
                 'formalInstitution:id,name',
-                'permission:id,santri_id,is_sick,is_home,start_date,last_date',
+                'permission:id,santri_id,is_sick,is_home,start_date,last_date,effective_end_date,regulation_status,permission_status,actual_finished_date,is_due',
                 'permission.santri:id,name,nis,area_id,formal_institution_class_id',
                 'permission.santri.area:id,name',
                 'permission.santri.formalInstitutionClass:id,name',
@@ -506,8 +507,10 @@ new #[Title('Surat Izin Santri')]
                             </td>
 
                             <td class="px-4 py-3">
-                                @if ($letter->status)
+                                @if ($letter->isCurrentlyValid())
                                     <flux:badge size="sm" color="emerald">Valid</flux:badge>
+                                @elseif ($letter->status)
+                                    <flux:badge size="sm" color="amber">Nonaktif (Izin Berakhir)</flux:badge>
                                 @else
                                     <flux:badge size="sm" color="rose">Dicabut</flux:badge>
                                 @endif
@@ -548,7 +551,8 @@ new #[Title('Surat Izin Santri')]
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
+                            <td colspan="{{ auth()->user()?->can('create', \App\Models\PermissionLetter::class) ? 7 : 6 }}"
+                                class="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
                                 Belum ada data surat izin santri.
                             </td>
                         </tr>

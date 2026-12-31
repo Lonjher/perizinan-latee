@@ -17,6 +17,7 @@ return new class extends Migration
             $table->string('nis')->unique();
             $table->string('birth_place');
             $table->date('birth_date');
+            $table->string('address', 255)->nullable();
             $table->foreignId('formal_institution_class_id')->constrained('formal_institution_classes')->onDelete('cascade');
             $table->foreignId('area_id')->constrained('areas')->onDelete('cascade');
             $table->string('room_number');

@@ -18,6 +18,8 @@ new class extends Component {
 
     public ?string $birth_date = null;
 
+    public string $address = '';
+
     public ?int $formal_institution_class_id = null;
 
     public ?int $area_id = null;
@@ -54,6 +56,7 @@ new class extends Component {
             'name' => ['required', 'string', 'max:150'],
             'birth_place' => ['nullable', 'string', 'max:100'],
             'birth_date' => ['nullable', 'date'],
+            'address' => ['nullable', 'string', 'max:255'],
             'formal_institution_class_id' => ['required', 'integer', 'exists:formal_institution_classes,id'],
             'area_id' => ['required', 'integer', 'exists:areas,id'],
             'room_number' => ['nullable', 'string', 'max:20'],
@@ -157,6 +160,7 @@ new class extends Component {
                                 <flux:input wire:model="name" label="Nama Lengkap" placeholder="Nama santri" required size="sm" />
                                 <flux:input wire:model="birth_place" label="Tempat Lahir" placeholder="Sumenep" size="sm" />
                                 <flux:input type="date" wire:model="birth_date" label="Tanggal Lahir" size="sm" />
+                                <flux:input wire:model="address" label="Alamat" placeholder="Alamat lengkap" size="sm" />
                             </div>
                         </section>
 

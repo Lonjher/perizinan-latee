@@ -41,6 +41,10 @@ class SantriPermissionPolicy
             return false;
         }
 
+        if ($permission->isFinished()) {
+            return false;
+        }
+
         if ($user->hasRole('kamtib')) {
             return ! (bool) $permission->is_sick;
         }
@@ -60,7 +64,7 @@ class SantriPermissionPolicy
     public function finish(User $user, SantriPermission $permission): bool
     {
         if (
-            $permission->actual_finished_date !== null
+            $permission->isFinished()
             || ! $permission->regulation_status->equals(RegulationStatus::AKTIF())
             || ! $user->can('permissions.finish')
         ) {

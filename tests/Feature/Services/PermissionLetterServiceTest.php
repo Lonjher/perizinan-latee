@@ -2,37 +2,51 @@
 
 namespace Tests\Feature\Services;
 
+use App\Enums\RegulationStatus;
 use App\Models\FormalInstitution;
 use App\Models\PermissionLetter;
 use App\Models\SantriPermission;
 use App\Services\PermissionLetterService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class PermissionLetterServiceTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+
+        parent::tearDown();
+    }
+
     public function test_service_issues_letter_with_unique_verification_token(): void
     {
-        $permission = SantriPermission::factory()->create();
+        $permission = SantriPermission::factory()->create([
+            'regulation_status' => RegulationStatus::AKTIF(),
+            'permission_status' => false,
+            'actual_finished_date' => null,
+            'is_due' => false,
+            'start_date' => now()->toDateString(),
+            'effective_end_date' => now()->addDays(2)->toDateString(),
+        ]);
         $institution = FormalInstitution::factory()->create();
         $service = app(PermissionLetterService::class);
 
-        if (method_exists($service, 'issue')) {
-            $letter = $service->issueLetter($permission, $institution, now()->toDateString());
+        $letter = $service->issueLetter($permission, $institution, now()->toDateString());
 
-            $this->assertInstanceOf(PermissionLetter::class, $letter);
-            $this->assertNotEmpty($letter->verification_token);
-            $this->assertSame(0, (int) $letter->print_count);
-        } else {
-            $letter = PermissionLetter::factory()->create([
-                'santri_permission_id' => $permission->id,
-                'formal_institution_id' => $institution->id,
-            ]);
-
-            $this->assertDatabaseHas('permission_letters', ['id' => $letter->id]);
-        }
+        $this->assertInstanceOf(PermissionLetter::class, $letter);
+        $this->assertNotEmpty($letter->verification_token);
+        $this->assertSame(64, strlen($letter->verification_token));
+        $this->assertTrue((bool) $letter->status);
+        $this->assertSame(0, (int) $letter->print_count);
+        $this->assertSame(
+            route('permission-letters.verify', ['token' => $letter->verification_token]),
+            $service->verificationUrl($letter)
+        );
     }
 
     public function test_service_increments_print_count_when_printed(): void
@@ -107,5 +121,58 @@ class PermissionLetterServiceTest extends TestCase
         $this->assertNotNull($response);
         $this->assertSame(1, (int) $validLetter->fresh()?->print_count);
         $this->assertSame(0, (int) $invalidLetter->fresh()?->print_count);
+    }
+
+    public function test_issuing_new_active_letter_deactivates_previous_active_letters(): void
+    {
+        $institution = FormalInstitution::factory()->create();
+        $permission = SantriPermission::factory()->create([
+            'regulation_status' => RegulationStatus::AKTIF(),
+            'permission_status' => false,
+            'actual_finished_date' => null,
+            'is_due' => false,
+            'start_date' => now()->toDateString(),
+            'effective_end_date' => now()->addDays(5)->toDateString(),
+        ]);
+
+        $service = app(PermissionLetterService::class);
+        $dayOne = $service->issueLetter($permission, $institution, now()->toDateString());
+        $dayTwo = $service->issueLetter($permission, $institution, now()->addDay()->toDateString());
+
+        $this->assertFalse((bool) $dayOne->fresh()?->status);
+        $this->assertTrue((bool) $dayTwo->fresh()?->status);
+    }
+
+    public function test_issue_letter_rejects_finished_and_pending_verification_permissions(): void
+    {
+        $institution = FormalInstitution::factory()->create();
+        $service = app(PermissionLetterService::class);
+
+        $finished = SantriPermission::factory()->create([
+            'regulation_status' => RegulationStatus::SELESAI(),
+            'permission_status' => true,
+            'actual_finished_date' => now()->toDateString(),
+        ]);
+
+        try {
+            $service->issueLetter($finished, $institution, now()->toDateString());
+            $this->fail('Seharusnya menolak perizinan selesai.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('santri_permission_id', $e->errors());
+        }
+
+        $pending = SantriPermission::factory()->create([
+            'regulation_status' => RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB(),
+            'permission_status' => false,
+            'actual_finished_date' => null,
+            'is_due' => false,
+        ]);
+
+        try {
+            $service->issueLetter($pending, $institution, now()->toDateString());
+            $this->fail('Seharusnya menolak perizinan menunggu verifikasi.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('santri_permission_id', $e->errors());
+        }
     }
 }

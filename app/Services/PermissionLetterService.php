@@ -7,11 +7,11 @@ use App\Exports\PermissionLettersExport;
 use App\Models\FormalInstitution;
 use App\Models\PermissionLetter;
 use App\Models\SantriPermission;
-use Carbon\CarbonInterface;
-use Illuminate\Support\Carbon;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
 use Spatie\LaravelPdf\Facades\Pdf;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -19,101 +19,438 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PermissionLetterService
 {
+    public function verificationUrl(PermissionLetter $letter): string
+    {
+        return route('permission-letters.verify', ['token' => $letter->verification_token]);
+    }
+
     /**
-     * Menerbitkan surat izin baru dengan token verifikasi unik untuk QR code.
+     * Menerbitkan surat izin baru dengan signature yang cocok dengan
+     * PermissionLetterForm & SantriPermissionService.
+     * Ketika $status = true, seluruh surat aktif sebelumnya untuk perizinan
+     * yang sama otomatis dinonaktifkan sebelum surat baru dibuat.
+     *
+     * @throws ValidationException
      */
     public function issueLetter(
         SantriPermission $permission,
         FormalInstitution $institution,
-        CarbonInterface|string $effectiveDate,
-        bool $status = true
+        ?string $effectiveDate = null,
+        bool $status = true,
     ): PermissionLetter {
-        return DB::transaction(function () use ($permission, $institution, $effectiveDate, $status): PermissionLetter {
-            return PermissionLetter::create([
-                'santri_permission_id' => $permission->getKey(),
+        return DB::transaction(function () use (
+            $permission,
+            $institution,
+            $effectiveDate,
+            $status,
+        ): PermissionLetter {
+            // 1. Kunci baris perizinan induk agar request paralel diproses berurutan
+            $lockedPermission = SantriPermission::query()
+                ->whereKey($permission->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $resolvedDate = $effectiveDate
+                ? CarbonImmutable::parse($effectiveDate)->toDateString()
+                : CarbonImmutable::today()->toDateString();
+
+            if ($status) {
+                $this->ensurePermissionIsEligible($lockedPermission, effectiveDate: $resolvedDate);
+
+                // 2. Kunci & nonaktifkan semua surat aktif sebelumnya
+                $activeIds = PermissionLetter::query()
+                    ->where('santri_permission_id', $lockedPermission->getKey())
+                    ->where('status', true)
+                    ->lockForUpdate()
+                    ->pluck('id');
+
+                if ($activeIds->isNotEmpty()) {
+                    PermissionLetter::query()
+                        ->whereIn('id', $activeIds)
+                        ->update(['status' => false]);
+                }
+            }
+
+            $letter = PermissionLetter::query()->create([
+                'santri_permission_id' => $lockedPermission->getKey(),
                 'formal_institution_id' => $institution->getKey(),
-                'effective_date' => $effectiveDate,
+                'effective_date' => $resolvedDate,
                 'verification_token' => $this->generateUniqueToken(),
                 'status' => $status,
                 'print_count' => 0,
-                'last_printed_at' => null,
             ]);
-        });
+
+            return $letter->fresh(['permission', 'formalInstitution']) ?? $letter;
+        }, attempts: 3);
     }
 
     /**
-     * Menerbitkan surat izin otomatis untuk semua perizinan aktif pada tanggal tertentu (default hari ini).
+     * Memperbarui surat izin dari modal edit sambil menjaga aturan 1 surat aktif per perizinan.
      *
-     * @return array{created: int, skipped: int, missing_institution: int}
+     * @param  array<string, mixed>  $validated
+     *
+     * @throws ValidationException
      */
-    public function issueActiveLetters(CarbonInterface|string|null $effectiveDate = null): array
+    public function updateLetter(PermissionLetter $letter, array $validated): PermissionLetter
     {
-        $date = $effectiveDate
-            ? Carbon::parse($effectiveDate)->startOfDay()
-            : now()->startOfDay();
-        $dateString = $date->toDateString();
+        return DB::transaction(function () use ($letter, $validated): PermissionLetter {
+            $newPermissionId = (int) $validated['santri_permission_id'];
+            $oldPermissionId = (int) $letter->santri_permission_id;
 
-        $summary = [
-            'created' => 0,
-            'skipped' => 0,
-            'missing_institution' => 0,
-        ];
+            // Kunci parent permission secara berurutan (ascending) agar menghindari deadlock
+            $idsToLock = collect([$oldPermissionId, $newPermissionId])
+                ->unique()
+                ->sort()
+                ->values();
+
+            $lockedPermissions = SantriPermission::query()
+                ->whereIn('id', $idsToLock)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            /** @var SantriPermission $targetPermission */
+            $targetPermission = $lockedPermissions->get($newPermissionId)
+                ?? SantriPermission::query()->whereKey($newPermissionId)->lockForUpdate()->firstOrFail();
+
+            $lockedLetter = PermissionLetter::query()
+                ->whereKey($letter->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $newStatus = (bool) $validated['status'];
+
+            if ($newStatus) {
+                $this->ensurePermissionIsEligible(
+                    $targetPermission,
+                    errorKey: 'status',
+                    effectiveDate: (string) $validated['effective_date']
+                );
+
+                // Nonaktifkan surat aktif lain untuk perizinan tujuan
+                $otherActiveIds = PermissionLetter::query()
+                    ->where('santri_permission_id', $newPermissionId)
+                    ->where('status', true)
+                    ->whereKeyNot($lockedLetter->getKey())
+                    ->lockForUpdate()
+                    ->pluck('id');
+
+                if ($otherActiveIds->isNotEmpty()) {
+                    PermissionLetter::query()
+                        ->whereIn('id', $otherActiveIds)
+                        ->update(['status' => false]);
+                }
+            }
+
+            $lockedLetter->update([
+                'santri_permission_id' => $newPermissionId,
+                'formal_institution_id' => (int) $validated['formal_institution_id'],
+                'effective_date' => CarbonImmutable::parse((string) $validated['effective_date'])->toDateString(),
+                'status' => $newStatus,
+            ]);
+
+            return $lockedLetter->fresh(['permission', 'formalInstitution']) ?? $lockedLetter;
+        }, attempts: 3);
+    }
+
+    /**
+     * Menerbitkan surat izin harian untuk seluruh perizinan yang masih aktif.
+     * - Jika sudah ada surat aktif untuk tanggal & sekolah yang sama: dilewati
+     *   (sambil menonaktifkan surat aktif lain dari tanggal sebelumnya jika ada).
+     * - Jika belum ada surat aktif untuk tanggal tersebut (misal kemarin 1 Des ada,
+     *   hari ini 2 Des belum): seluruh surat aktif sebelumnya dinonaktifkan lalu
+     *   diterbitkan surat baru untuk tanggal target.
+     *
+     * @return array{created: int, skipped: int, deactivated: int, missing_institution: int}
+     */
+    public function issueActiveLetters(?string $date = null): array
+    {
+        $targetDate = $date
+            ? CarbonImmutable::parse($date)->toDateString()
+            : CarbonImmutable::today()->toDateString();
+
+        $created = 0;
+        $skipped = 0;
+        $deactivated = 0;
+        $missingInstitution = 0;
 
         $permissions = SantriPermission::query()
-            ->with([
-                'santri:id,name,formal_institution_class_id',
-                'santri.formalInstitutionClass:id,formal_institution_id',
-            ])
-            ->where('regulation_status', RegulationStatus::AKTIF()->value)
-            ->whereNull('actual_finished_date')
+            ->with('santri.formalInstitutionClass.formalInstitution')
             ->where('permission_status', false)
-            ->whereDate('start_date', '<=', $dateString)
+            ->whereNull('actual_finished_date')
+            ->where('is_due', false)
+            ->where('regulation_status', RegulationStatus::AKTIF()->value)
+            ->whereDate('start_date', '<=', $targetDate)
+            ->where(function ($query) use ($targetDate): void {
+                $query->where(function ($sub) use ($targetDate): void {
+                    $sub->whereNotNull('effective_end_date')
+                        ->whereDate('effective_end_date', '>=', $targetDate);
+                })->orWhere(function ($sub) use ($targetDate): void {
+                    $sub->whereNull('effective_end_date')
+                        ->whereNotNull('last_date')
+                        ->whereDate('last_date', '>=', $targetDate);
+                })->orWhere(function ($sub): void {
+                    $sub->whereNull('effective_end_date')
+                        ->whereNull('last_date');
+                });
+            })
+            ->orderBy('id')
             ->get();
 
         foreach ($permissions as $permission) {
-            $endDate = ($permission->effective_end_date ?? $permission->last_date)?->toDateString();
-
-            if ($endDate !== null && $dateString > $endDate) {
+            $institution = $permission->santri?->formalInstitutionClass?->formalInstitution;
+            if (! $institution instanceof FormalInstitution) {
+                $missingInstitution++;
                 continue;
             }
 
-            $institutionId = $permission->santri?->formal_institution_id
-                ?? $permission->santri?->formalInstitutionClass?->formal_institution_id;
+            DB::transaction(function () use (
+                $permission,
+                $institution,
+                $targetDate,
+                &$created,
+                &$skipped,
+                &$deactivated,
+            ): void {
+                $lockedPermission = SantriPermission::query()
+                    ->whereKey($permission->getKey())
+                    ->lockForUpdate()
+                    ->first();
 
-            if (! $institutionId) {
-                $summary['missing_institution']++;
-                continue;
-            }
+                if (! $lockedPermission || ! $this->isEligibleForDate($lockedPermission, $targetDate)) {
+                    return;
+                }
 
-            $alreadyExists = PermissionLetter::query()
-                ->where('santri_permission_id', $permission->getKey())
-                ->where('status', true)
-                ->whereDate('effective_date', $dateString)
-                ->exists();
+                $activeLetters = PermissionLetter::query()
+                    ->where('santri_permission_id', $lockedPermission->getKey())
+                    ->where('status', true)
+                    ->orderByDesc('effective_date')
+                    ->orderByDesc('id')
+                    ->lockForUpdate()
+                    ->get();
 
-            if ($alreadyExists) {
-                $summary['skipped']++;
-                continue;
-            }
+                $sameDayLetter = $activeLetters->first(function (PermissionLetter $letter) use ($targetDate, $institution): bool {
+                    return $letter->effective_date?->toDateString() === $targetDate
+                        && (int) $letter->formal_institution_id === (int) $institution->getKey();
+                });
 
-            $institution = FormalInstitution::query()->find($institutionId);
-            if (! $institution) {
-                $summary['missing_institution']++;
-                continue;
-            }
+                if ($sameDayLetter instanceof PermissionLetter) {
+                    $staleIds = $activeLetters
+                        ->where('id', '!=', $sameDayLetter->getKey())
+                        ->pluck('id');
 
-            $this->issueLetter($permission, $institution, $dateString, true);
-            $summary['created']++;
+                    if ($staleIds->isNotEmpty()) {
+                        $deactivated += PermissionLetter::query()
+                            ->whereIn('id', $staleIds)
+                            ->update(['status' => false]);
+                    }
+
+                    $skipped++;
+                    return;
+                }
+
+                $revokedForTargetDate = PermissionLetter::query()
+                    ->where('santri_permission_id', $lockedPermission->getKey())
+                    ->where('status', false)
+                    ->whereDate('effective_date', $targetDate)
+                    ->where('formal_institution_id', $institution->getKey())
+                    ->lockForUpdate()
+                    ->exists();
+
+                if ($revokedForTargetDate) {
+                    $skipped++;
+                    return;
+                }
+
+                // Nonaktifkan semua surat aktif sebelumnya (mis. surat 1 Des sebelum membuat 2 Des)
+                if ($activeLetters->isNotEmpty()) {
+                    $deactivated += PermissionLetter::query()
+                        ->whereIn('id', $activeLetters->pluck('id'))
+                        ->update(['status' => false]);
+                }
+
+                PermissionLetter::query()->create([
+                    'santri_permission_id' => $lockedPermission->getKey(),
+                    'formal_institution_id' => $institution->getKey(),
+                    'effective_date' => $targetDate,
+                    'verification_token' => $this->generateUniqueToken(),
+                    'status' => true,
+                    'print_count' => 0,
+                ]);
+
+                $created++;
+            }, attempts: 3);
         }
 
-        return $summary;
+        return [
+            'created' => $created,
+            'skipped' => $skipped,
+            'deactivated' => $deactivated,
+            'missing_institution' => $missingInstitution,
+        ];
     }
 
     /**
-     * Mengambil surat izin valid berdasarkan sekolah formal dan tanggal berlaku.
-     *
-     * @return Collection<int, PermissionLetter>
+     * Menonaktifkan seluruh surat aktif milik sebuah perizinan.
      */
+    public function deactivateActiveLetters(int $santriPermissionId): int
+    {
+        return DB::transaction(function () use ($santriPermissionId): int {
+            SantriPermission::query()
+                ->whereKey($santriPermissionId)
+                ->lockForUpdate()
+                ->first();
+
+            $activeIds = PermissionLetter::query()
+                ->where('santri_permission_id', $santriPermissionId)
+                ->where('status', true)
+                ->lockForUpdate()
+                ->pluck('id');
+
+            if ($activeIds->isEmpty()) {
+                return 0;
+            }
+
+            return PermissionLetter::query()
+                ->whereIn('id', $activeIds)
+                ->update(['status' => false]);
+        }, attempts: 3);
+    }
+
+    /**
+     * Merapikan duplikat surat aktif (misalnya dari seeder) tanpa mengubah skema DB.
+     */
+    public function normalizeDuplicateActiveLetters(?int $santriPermissionId = null): int
+    {
+        return DB::transaction(function () use ($santriPermissionId): int {
+            $permissionIds = PermissionLetter::query()
+                ->select('santri_permission_id')
+                ->where('status', true)
+                ->when(
+                    $santriPermissionId !== null,
+                    fn ($q) => $q->where('santri_permission_id', $santriPermissionId)
+                )
+                ->groupBy('santri_permission_id')
+                ->havingRaw('COUNT(*) > 1')
+                ->orderBy('santri_permission_id')
+                ->pluck('santri_permission_id');
+
+            $total = 0;
+
+            foreach ($permissionIds as $permissionId) {
+                SantriPermission::query()->whereKey($permissionId)->lockForUpdate()->first();
+
+                $staleIds = PermissionLetter::query()
+                    ->where('santri_permission_id', $permissionId)
+                    ->where('status', true)
+                    ->orderByDesc('effective_date')
+                    ->orderByDesc('id')
+                    ->lockForUpdate()
+                    ->pluck('id')
+                    ->slice(1)
+                    ->values();
+
+                if ($staleIds->isNotEmpty()) {
+                    $total += PermissionLetter::query()
+                        ->whereIn('id', $staleIds)
+                        ->update(['status' => false]);
+                }
+            }
+
+            return $total;
+        }, attempts: 3);
+    }
+
+    public function hasAnotherActiveLetter(PermissionLetter $letter): bool
+    {
+        return PermissionLetter::query()
+            ->where('santri_permission_id', $letter->santri_permission_id)
+            ->where('status', true)
+            ->whereKeyNot($letter->getKey())
+            ->exists();
+    }
+
+    private function isEligibleForDate(SantriPermission $permission, string $targetDate): bool
+    {
+        if ($permission->isFinished() || $permission->is_due) {
+            return false;
+        }
+
+        if ($permission->normalizedRegulationStatus() !== RegulationStatus::AKTIF()->value) {
+            return false;
+        }
+
+        if ($permission->start_date === null || $permission->start_date->toDateString() > $targetDate) {
+            return false;
+        }
+
+        $deadline = $permission->effective_end_date ?? $permission->last_date;
+        if ($deadline !== null && $deadline->toDateString() < $targetDate) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function ensurePermissionIsEligible(
+        SantriPermission $permission,
+        string $errorKey = 'santri_permission_id',
+        ?string $effectiveDate = null,
+    ): void {
+        if ($permission->isFinished()) {
+            throw ValidationException::withMessages([
+                $errorKey => 'Surat tidak dapat diaktifkan karena perizinan ini sudah selesai.',
+            ]);
+        }
+
+        if ($permission->regulation_status->isTerminal()) {
+            throw ValidationException::withMessages([
+                $errorKey => "Surat tidak dapat diaktifkan untuk perizinan berstatus {$permission->regulation_status->label}.",
+            ]);
+        }
+
+        if ($permission->is_due) {
+            throw ValidationException::withMessages([
+                $errorKey => 'Surat tidak dapat diaktifkan karena perizinan ini sudah jatuh tempo.',
+            ]);
+        }
+
+        if ($permission->normalizedRegulationStatus() === RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()->value) {
+            throw ValidationException::withMessages([
+                $errorKey => 'Surat tidak dapat diaktifkan karena perizinan masih menunggu verifikasi KAMTIB.',
+            ]);
+        }
+
+        if (! $permission->regulation_status->equals(RegulationStatus::AKTIF())) {
+            throw ValidationException::withMessages([
+                $errorKey => 'Surat hanya dapat diaktifkan untuk perizinan berstatus aktif.',
+            ]);
+        }
+
+        $deadline = $permission->effective_end_date ?? $permission->last_date;
+        $comparisonDate = $effectiveDate
+            ? CarbonImmutable::parse($effectiveDate)->startOfDay()
+            : CarbonImmutable::today()->startOfDay();
+        if ($deadline !== null && $deadline->copy()->startOfDay()->lessThan($comparisonDate)) {
+            throw ValidationException::withMessages([
+                $errorKey => 'Surat tidak dapat diaktifkan karena masa berlaku perizinan telah berakhir.',
+            ]);
+        }
+    }
+
+    private function generateUniqueToken(): string
+    {
+        do {
+            $token = Str::random(64);
+        } while (PermissionLetter::query()->where('verification_token', $token)->exists());
+
+        return $token;
+    }
+
     public function getLettersForExport(int $institutionId, string $effectiveDate): Collection
     {
         return PermissionLetter::query()
@@ -131,14 +468,11 @@ class PermissionLetterService
             ->whereDate('effective_date', $effectiveDate)
             ->where('status', true)
             ->get()
-            ->sortBy(fn (PermissionLetter $l) => $l->permission?->santri?->name ?? '')
+            ->filter(fn (PermissionLetter $letter) => $letter->isCurrentlyValid())
+            ->sortBy(fn (PermissionLetter $letter) => $letter->permission?->santri?->name ?? '')
             ->values();
     }
 
-    /**
-     * Menghasilkan download PDF (1 halaman per santri) dengan Spatie Laravel PDF
-     * dan mencatat riwayat cetak.
-     */
     public function exportPdf(int $institutionId, string $effectiveDate): ?StreamedResponse
     {
         $institution = FormalInstitution::query()->findOrFail($institutionId);
@@ -148,12 +482,7 @@ class PermissionLetterService
             return null;
         }
 
-        $fileName = sprintf(
-            'surat-izin-%s-%s.pdf',
-            Str::slug($institution->name),
-            $effectiveDate
-        );
-
+        $fileName = sprintf('surat-izin-%s-%s.pdf', Str::slug($institution->name), $effectiveDate);
         $base64 = Pdf::view('pdf.permission-letters', [
             'institution' => $institution,
             'effectiveDate' => $effectiveDate,
@@ -164,7 +493,6 @@ class PermissionLetterService
             ->margins(20, 22, 20, 22)
             ->base64();
 
-        // Panggil sekali setelah PDF berhasil dibuat
         $this->recordPrintBulk($letters->pluck('id')->all());
 
         return response()->streamDownload(
@@ -174,9 +502,6 @@ class PermissionLetterService
         );
     }
 
-    /**
-     * Menghasilkan download Excel (1 baris per santri) dengan Laravel Excel.
-     */
     public function exportExcel(int $institutionId, string $effectiveDate): ?BinaryFileResponse
     {
         $institution = FormalInstitution::query()->findOrFail($institutionId);
@@ -186,29 +511,17 @@ class PermissionLetterService
             return null;
         }
 
-        $fileName = sprintf(
-            'data-izin-%s-%s.xlsx',
-            Str::slug($institution->name),
-            $effectiveDate
-        );
-
+        $fileName = sprintf('data-izin-%s-%s.xlsx', Str::slug($institution->name), $effectiveDate);
         $response = Excel::download(
             new PermissionLettersExport($letters, $institution->name),
             $fileName
         );
 
-        // Tandai surat sebagai sudah dicetak/diekspor (print_count & last_printed_at)
         $this->recordPrintBulk($letters->pluck('id')->all());
 
         return $response;
     }
 
-    /**
-     * Mengambil surat izin valid berdasarkan daftar ID surat yang dipilih.
-     *
-     * @param  array<int, int|string>  $letterIds
-     * @return Collection<int, PermissionLetter>
-     */
     public function getLettersByIds(array $letterIds): Collection
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $letterIds))));
@@ -229,16 +542,10 @@ class PermissionLetterService
             ])
             ->whereIn('id', $ids)
             ->get()
-            ->filter(fn (PermissionLetter $l) => $l->isCurrentlyValid())
-            ->sortBy(fn (PermissionLetter $l) => $l->permission?->santri?->name ?? '')
+            ->filter(fn (PermissionLetter $letter) => $letter->isCurrentlyValid())
             ->values();
     }
 
-    /**
-     * Bulk export PDF berdasarkan surat perizinan santri yang dipilih.
-     *
-     * @param  array<int, int|string>  $letterIds
-     */
     public function exportSelectedPdf(array $letterIds): ?StreamedResponse
     {
         $letters = $this->getLettersByIds($letterIds);
@@ -246,11 +553,9 @@ class PermissionLetterService
             return null;
         }
 
-        $first = $letters->first();
         $fileName = sprintf('surat-izin-bulk-%s.pdf', now()->format('Ymd-His'));
-
         $base64 = Pdf::view('pdf.permission-letters', [
-            'institution' => $first?->formalInstitution,
+            'institution' => $letters->first()?->formalInstitution,
             'effectiveDate' => now()->toDateString(),
             'letters' => $letters,
             'service' => $this,
@@ -268,11 +573,6 @@ class PermissionLetterService
         );
     }
 
-    /**
-     * Bulk export Excel berdasarkan surat perizinan santri yang dipilih.
-     *
-     * @param  array<int, int|string>  $letterIds
-     */
     public function exportSelectedExcel(array $letterIds): ?BinaryFileResponse
     {
         $letters = $this->getLettersByIds($letterIds);
@@ -281,7 +581,6 @@ class PermissionLetterService
         }
 
         $fileName = sprintf('data-izin-bulk-%s.xlsx', now()->format('Ymd-His'));
-
         $response = Excel::download(
             new PermissionLettersExport($letters, 'Surat Izin Terpilih'),
             $fileName
@@ -292,13 +591,9 @@ class PermissionLetterService
         return $response;
     }
 
-    /**
-     * Mencatat proses cetak surat izin dan menambah `print_count`.
-     */
     public function recordPrint(PermissionLetter $letter): PermissionLetter
     {
         return DB::transaction(function () use ($letter): PermissionLetter {
-            /** @var PermissionLetter $lockedLetter */
             $lockedLetter = PermissionLetter::query()
                 ->whereKey($letter->getKey())
                 ->lockForUpdate()
@@ -313,28 +608,6 @@ class PermissionLetterService
         });
     }
 
-    /**
-     * Membuat URL verifikasi QR code berdasarkan `verification_token`.
-     */
-    public function verificationUrl(PermissionLetter $letter): string
-    {
-        return url('/surat-izin/verifikasi/' . $letter->verification_token);
-    }
-
-    protected function generateUniqueToken(): string
-    {
-        do {
-            $token = Str::random(64);
-        } while (PermissionLetter::query()->withTrashed()->where('verification_token', $token)->exists());
-
-        return $token;
-    }
-
-    /**
-     * Mencatat cetak secara massal per chunk agar jauh lebih cepat daripada loop satu per satu.
-     *
-     * @param  array<int, int>  $letterIds
-     */
     public function recordPrintBulk(array $letterIds): void
     {
         $now = now();

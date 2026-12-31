@@ -21,8 +21,8 @@ use Spatie\Permission\Traits\HasRoles;
  * @property string $full_name
  * @property string $username
  * @property string $email
- * @property string $avatar
- * @property string $phone_number
+ * @property string|null $avatar
+ * @property string|null $phone_number
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property bool $is_active

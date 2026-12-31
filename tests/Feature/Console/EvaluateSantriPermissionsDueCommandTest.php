@@ -4,6 +4,7 @@ namespace Tests\Feature\Console;
 
 use App\Enums\RegulationStatus;
 use App\Models\PermissionExtension;
+use App\Models\PermissionLetter;
 use App\Models\SantriPermission;
 use App\Models\SantriViolation;
 use Carbon\CarbonImmutable;
@@ -117,5 +118,49 @@ class EvaluateSantriPermissionsDueCommandTest extends TestCase
         $this->artisan('permissions:evaluate-due')->assertExitCode(0);
         $this->assertTrue($dueToActivate->fresh()?->regulation_status->equals(RegulationStatus::AKTIF()));
         $this->assertTrue($futureScheduled->fresh()?->regulation_status->equals(RegulationStatus::DIJADWALKAN()));
+    }
+
+    public function test_command_deactivates_letters_for_finished_and_overdue_permissions(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-18');
+
+        $finishedScheduled = SantriPermission::factory()->create([
+            'start_date' => '2026-12-18',
+            'effective_end_date' => '2026-12-20',
+            'regulation_status' => RegulationStatus::DIJADWALKAN(),
+            'permission_status' => true,
+            'actual_finished_date' => null,
+            'is_due' => false,
+        ]);
+
+        $finishedLetter = PermissionLetter::factory()->create([
+            'santri_permission_id' => $finishedScheduled->id,
+            'status' => true,
+        ]);
+
+        $overduePermission = SantriPermission::factory()->create([
+            'start_date' => '2026-12-10',
+            'effective_end_date' => '2026-12-15',
+            'regulation_status' => RegulationStatus::AKTIF(),
+            'permission_status' => false,
+            'actual_finished_date' => null,
+            'is_due' => false,
+        ]);
+
+        $overdueLetter = PermissionLetter::factory()->create([
+            'santri_permission_id' => $overduePermission->id,
+            'status' => true,
+        ]);
+
+        $this->artisan('permissions:evaluate-due --dry-run')->assertExitCode(0);
+        $this->assertTrue((bool) $finishedLetter->fresh()?->status);
+        $this->assertTrue((bool) $overdueLetter->fresh()?->status);
+
+        $this->artisan('permissions:evaluate-due')->assertExitCode(0);
+
+        $this->assertTrue($finishedScheduled->fresh()?->regulation_status->equals(RegulationStatus::DIJADWALKAN()));
+        $this->assertFalse((bool) $finishedScheduled->fresh()?->is_due);
+        $this->assertFalse((bool) $finishedLetter->fresh()?->status);
+        $this->assertFalse((bool) $overdueLetter->fresh()?->status);
     }
 }

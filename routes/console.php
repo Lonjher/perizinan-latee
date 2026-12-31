@@ -28,10 +28,8 @@ Artisan::command('imports:cleanup-temp', function () {
     $this->info("Pembersihan selesai: {$deleted} file JSON sementara dihapus.");
 })->purpose('Hapus file JSON sementara hasil upload import santri yang berusia lebih dari 24 jam.');
 
-Schedule::command('permissions:evaluate-due')
-    ->everyFiveMinutes()
+Schedule::command('permission-letters:generate')
+    ->dailyAt('06:00')
     ->withoutOverlapping();
-
-Schedule::command('permission-letters:generate')->dailyAt('06:00');
 
 Schedule::command('imports:cleanup-temp')->dailyAt('02:00');

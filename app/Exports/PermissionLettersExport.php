@@ -31,7 +31,9 @@ class PermissionLettersExport implements
 
     public function title(): string
     {
-        return mb_substr($this->sheetTitle, 0, 31);
+        $sanitized = preg_replace('/[\\\\\/\?\*\[\]:]/', ' ', $this->sheetTitle) ?? 'Surat Izin';
+
+        return mb_substr(trim($sanitized) !== '' ? trim($sanitized) : 'Surat Izin', 0, 31);
     }
 
     public function collection(): Collection
@@ -71,7 +73,7 @@ class PermissionLettersExport implements
         $p = $letter->permission;
         $santri = $p?->santri;
         $extensions = $p?->extensions ?? collect();
-        $latestExt = $extensions->first();
+        $latestExt = $extensions->sortByDesc('renewal_cycle')->first();
         $effectiveEnd = $latestExt?->last_new_permission_date ?? $p?->effective_end_date ?? $p?->last_date;
 
         $keterangan = ($p?->is_sick && $p?->anamnesias?->isNotEmpty())
@@ -92,11 +94,23 @@ class PermissionLettersExport implements
             $p?->start_date?->format('d/m/Y') ?? '—',
             $p?->last_date?->format('d/m/Y') ?? '—',
             $effectiveEnd?->format('d/m/Y') ?? '—',
-            $keterangan,
+            $this->sanitizeText($keterangan),
             $extensions->count(),
             $latestExt?->last_new_permission_date?->format('d/m/Y') ?? '—',
-            $latestExt?->reason ?? '—',
+            $this->sanitizeText($latestExt?->reason ?? '—'),
         ];
+    }
+
+    private function sanitizeText(mixed $value): string
+    {
+        $text = trim((string) ($value ?? ''));
+        if ($text === '') {
+            return '—';
+        }
+
+        return preg_match('/^[=+@-]/', $text) === 1
+            ? "'".$text
+            : $text;
     }
 
     public function styles(Worksheet $sheet): array

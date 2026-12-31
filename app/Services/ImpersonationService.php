@@ -20,8 +20,6 @@ class ImpersonationService
      */
     private const ALLOWED_ADMIN_ROLES = [
         'admin',
-        'super admin',
-        'super-admin',
     ];
 
     public function isImpersonating(): bool

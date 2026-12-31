@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Services\DashboardService;
 
 test('guests are redirected to the login page', function () {
     $response = $this->get(route('dashboard'));
@@ -13,4 +14,13 @@ test('authenticated users can visit the dashboard', function () {
 
     $response = $this->get(route('dashboard'));
     $response->assertOk();
+});
+
+test('admin dashboard summary counts active users without a soft delete column', function () {
+    User::factory()->create(['is_active' => true]);
+
+    $service = app(DashboardService::class);
+    $summary = $service->adminSummary($service->resolvePeriod('all'));
+
+    expect($summary['master']['active_users'])->toBe(1);
 });
