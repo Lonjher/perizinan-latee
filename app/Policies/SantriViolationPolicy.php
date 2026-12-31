@@ -9,31 +9,36 @@ class SantriViolationPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->can('violations.view');
+        return $user->hasRole('admin') || $user->can('violations.view');
     }
 
     public function view(User $user, SantriViolation $violation): bool
     {
-        return $user->can('violations.view');
+        return $user->hasRole('admin') || $user->can('violations.view');
     }
 
     public function create(User $user): bool
     {
-        return false;
+        return $user->hasRole('admin');
     }
 
     public function update(User $user, SantriViolation $violation): bool
     {
-        return false;
+        return $user->hasRole('admin');
     }
 
     public function verify(User $user, SantriViolation $violation): bool
     {
-        return false;
+        if ($violation->is_verified) {
+            return false;
+        }
+
+        return $user->hasRole('admin')
+            || ($user->hasRole('kamtib') && $user->can('violations.verify'));
     }
 
     public function delete(User $user, SantriViolation $violation): bool
     {
-        return false;
+        return $user->hasRole('admin');
     }
 }

@@ -19,9 +19,10 @@ class FormalInstitutionFactory extends Factory
     public function definition(): array
     {
         $inst_name = 'Lembaga '.fake()->unique()->bothify('???-##');
+
         return [
             'name' => $inst_name,
-            'slug' => Str::replaceLast('','', $inst_name),
+            'slug' => Str::slug($inst_name),
         ];
     }
 }

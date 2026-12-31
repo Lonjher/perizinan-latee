@@ -1,7 +1,11 @@
 <?php
 
 use App\Models\PermissionExtension;
+use App\Models\PermissionLetter;
+use App\Models\SantriPermission;
 use Flux\Flux;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
@@ -44,6 +48,7 @@ new class extends Component {
         $extension = PermissionExtension::query()
             ->with(['permission.santri:id,name,nis'])
             ->findOrFail($id);
+        $this->authorize('update', $extension);
 
         $this->extensionId = $extension->id;
         $this->santriName = $extension->permission?->santri?->name ?? '—';
@@ -95,7 +100,10 @@ new class extends Component {
 
             unset($validated['newAttachment']);
 
-            $extension = PermissionExtension::query()->findOrFail($this->extensionId);
+            $extension = PermissionExtension::query()
+                ->with('permission')
+                ->findOrFail($this->extensionId);
+            $this->authorize('update', $extension);
             $oldAttachment = $extension->attachment;
 
             if ($this->newAttachment) {
@@ -105,7 +113,45 @@ new class extends Component {
                 $validated['attachment'] = null;
             }
 
-            $extension->update($validated);
+            DB::transaction(function () use ($extension, &$validated): void {
+                $permission = SantriPermission::query()
+                    ->whereKey($extension->santri_permission_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+                $lockedExtension = PermissionExtension::query()
+                    ->whereKey($extension->getKey())
+                    ->lockForUpdate()
+                    ->firstOrFail();
+                $this->authorize('update', $lockedExtension);
+
+                $latestCycle = PermissionExtension::query()
+                    ->where('santri_permission_id', $permission->getKey())
+                    ->max('renewal_cycle');
+                $newDeadline = CarbonImmutable::parse($validated['last_new_permission_date'])->startOfDay();
+                $dateChanged = ! $newDeadline->equalTo($lockedExtension->last_new_permission_date->copy()->startOfDay());
+                $isLatest = (int) $latestCycle === (int) $lockedExtension->renewal_cycle;
+
+                if ($dateChanged && $isLatest) {
+                    $isDue = $newDeadline->lessThan(CarbonImmutable::today()->startOfDay());
+                    $validated['is_due'] = $isDue;
+                    $permission->update([
+                        'effective_end_date' => $newDeadline,
+                        'is_due' => $isDue,
+                        'regulation_status' => $isDue
+                            ? \App\Enums\RegulationStatus::KADALUARSA()
+                            : \App\Enums\RegulationStatus::AKTIF(),
+                    ]);
+
+                    if ($isDue) {
+                        PermissionLetter::query()
+                            ->where('santri_permission_id', $permission->getKey())
+                            ->where('status', true)
+                            ->update(['status' => false]);
+                    }
+                }
+
+                $lockedExtension->update($validated);
+            });
 
             if (($newPath || $this->removeExistingAttachment) && $oldAttachment) {
                 Storage::disk('public')->delete($oldAttachment);

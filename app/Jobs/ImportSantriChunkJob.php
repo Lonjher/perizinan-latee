@@ -57,6 +57,7 @@ class ImportSantriChunkJob implements ShouldQueue
 
             if (empty($item['valid'])) {
                 $skipped++;
+
                 continue;
             }
 
@@ -64,13 +65,14 @@ class ImportSantriChunkJob implements ShouldQueue
 
             try {
                 DB::transaction(function () use ($data, &$created, &$updated, &$createdIds): void {
-                    $existing = Santri::query()->where('nis', $data['nis'])->first();
+                    $existing = Santri::withTrashed()->where('nis', $data['nis'])->first();
 
                     $payload = [
                         'nis' => $data['nis'],
                         'name' => $data['name'],
                         'birth_place' => $data['birth_place'],
                         'birth_date' => $data['birth_date'],
+                        'address' => $data['address'] ?? null,
                         'formal_institution_class_id' => $data['formal_institution_class_id'],
                         'area_id' => $data['area_id'],
                         'room_number' => $data['room_number'],
@@ -80,6 +82,9 @@ class ImportSantriChunkJob implements ShouldQueue
                     ];
 
                     if ($existing) {
+                        if ($existing->trashed()) {
+                            $existing->restore();
+                        }
                         $existing->update($payload);
                         $updated++;
                     } else {
@@ -173,21 +178,27 @@ class ImportSantriChunkJob implements ShouldQueue
 
     public function failed(\Throwable $exception): void
     {
-        $import = SantriImport::query()->find($this->importId);
-        if (! $import || $import->status === 'cancelled') {
-            return;
-        }
+        DB::transaction(function () use ($exception): void {
+            $import = SantriImport::query()
+                ->whereKey($this->importId)
+                ->lockForUpdate()
+                ->first();
 
-        $failures = $import->failures ?? [];
-        $failures[] = [
-            'row' => 0,
-            'reason' => 'Job chunk gagal: ' . $exception->getMessage(),
-        ];
+            if (! $import || in_array($import->status, ['cancelled', 'completed'], true)) {
+                return;
+            }
 
-        $import->update([
-            'status' => 'failed',
-            'failures' => array_slice($failures, 0, 100),
-            'finished_at' => now(),
-        ]);
+            $failures = $import->failures ?? [];
+            $failures[] = [
+                'row' => 0,
+                'reason' => 'Job chunk gagal: '.$exception->getMessage(),
+            ];
+
+            $import->update([
+                'status' => 'failed',
+                'failures' => array_slice($failures, 0, 100),
+                'finished_at' => now(),
+            ]);
+        });
     }
 }

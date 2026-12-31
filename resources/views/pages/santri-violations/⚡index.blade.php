@@ -6,6 +6,7 @@ use App\Models\SantriViolation;
 use Flux\Flux;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -65,6 +66,7 @@ new #[Title('Pelanggaran Santri')]
     {
         $this->resetValidation(['verifyDecision', 'exemptionExcuse']);
         $violation = SantriViolation::query()->findOrFail($id);
+        $this->authorize('verify', $violation);
 
         $this->selectedViolationId = $violation->id;
         $this->verifyDecision = $violation->is_exemption ? 'exemption' : 'done';
@@ -83,8 +85,11 @@ new #[Title('Pelanggaran Santri')]
     public function submitVerification(): void
     {
         if (! $this->selectedViolationId) {
-            return;
+            abort(404);
         }
+
+        $violation = SantriViolation::query()->findOrFail($this->selectedViolationId);
+        $this->authorize('verify', $violation);
 
         $rules = [
             'verifyDecision' => ['required', 'in:done,exemption'],
@@ -101,15 +106,22 @@ new #[Title('Pelanggaran Santri')]
 
         $this->validate($rules, $messages);
 
-        $violation = SantriViolation::query()->findOrFail($this->selectedViolationId);
         $isExemption = $this->verifyDecision === 'exemption';
 
-        $violation->update([
-            'is_verified' => true,
-            'is_exemption' => $isExemption,
-            'exemption_excuse' => $isExemption ? trim($this->exemptionExcuse) : null,
-            'verified_at' => now(),
-        ]);
+        DB::transaction(function () use ($violation, $isExemption): void {
+            $lockedViolation = SantriViolation::query()
+                ->whereKey($violation->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+            $this->authorize('verify', $lockedViolation);
+
+            $lockedViolation->update([
+                'is_verified' => true,
+                'is_exemption' => $isExemption,
+                'exemption_excuse' => $isExemption ? trim($this->exemptionExcuse) : null,
+                'verified_at' => now(),
+            ]);
+        });
 
         $this->showVerifyModal = false;
         $this->reset(['selectedViolationId', 'exemptionExcuse']);
@@ -397,11 +409,13 @@ new #[Title('Pelanggaran Santri')]
 
                             <td class="px-4 py-3 text-right" wire:click.stop>
                                 @if (! $violation->is_verified)
-                                    <flux:button size="xs" variant="primary" icon="check-badge"
-                                        wire:click="openVerifyModal({{ $violation->id }})"
-                                        class="!bg-emerald-600 hover:!bg-emerald-700 dark:!bg-emerald-500 dark:hover:!bg-emerald-400">
-                                        Verifikasi
-                                    </flux:button>
+                                    @can('verify', $violation)
+                                        <flux:button size="xs" variant="primary" icon="check-badge"
+                                            wire:click="openVerifyModal({{ $violation->id }})"
+                                            class="!bg-emerald-600 hover:!bg-emerald-700 dark:!bg-emerald-500 dark:hover:!bg-emerald-400">
+                                            Verifikasi
+                                        </flux:button>
+                                    @endcan
                                 @else
                                     <flux:button size="xs" variant="ghost" icon="eye"
                                         wire:click="openDetailModal({{ $violation->id }})">
@@ -580,12 +594,14 @@ new #[Title('Pelanggaran Santri')]
 
         <div class="flex items-center justify-end gap-2 px-4 sm:px-5 py-2.5 border-t border-slate-200 dark:border-zinc-700 bg-slate-50/50 dark:bg-zinc-900/50">
             @if ($d && ! $d->is_verified)
-                <button type="button"
-                    wire:click="$set('showDetailModal', false); openVerifyModal({{ $d->id }})"
-                    class="inline-flex items-center gap-1.5 px-4 py-1.5 text-[11px] font-medium rounded-full text-white bg-emerald-600 hover:bg-emerald-700 transition">
-                    <flux:icon.check-badge class="size-3.5" />
-                    Verifikasi
-                </button>
+                @can('verify', $d)
+                    <button type="button"
+                        wire:click="$set('showDetailModal', false); openVerifyModal({{ $d->id }})"
+                        class="inline-flex items-center gap-1.5 px-4 py-1.5 text-[11px] font-medium rounded-full text-white bg-emerald-600 hover:bg-emerald-700 transition">
+                        <flux:icon.check-badge class="size-3.5" />
+                        Verifikasi
+                    </button>
+                @endcan
             @endif
             <button type="button" wire:click="$set('showDetailModal', false)"
                 class="px-4 py-1.5 text-[11px] font-medium rounded-full text-slate-700 dark:text-zinc-300 bg-white dark:bg-zinc-800 border border-slate-300 dark:border-zinc-600 hover:bg-slate-50 transition">

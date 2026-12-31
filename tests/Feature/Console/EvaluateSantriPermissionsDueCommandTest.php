@@ -7,6 +7,7 @@ use App\Models\PermissionExtension;
 use App\Models\PermissionLetter;
 use App\Models\SantriPermission;
 use App\Models\SantriViolation;
+use App\Services\SantriPermissionService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\PendingCommand;
@@ -39,6 +40,7 @@ class EvaluateSantriPermissionsDueCommandTest extends TestCase
         $command->assertExitCode(0)->run();
 
         $this->assertFalse((bool) $overduePermission->fresh()?->is_due);
+        $this->assertTrue($overduePermission->fresh()?->regulation_status->equals(RegulationStatus::AKTIF()));
         $this->assertDatabaseCount('santri_violations', 0);
     }
 
@@ -73,6 +75,8 @@ class EvaluateSantriPermissionsDueCommandTest extends TestCase
         $command->assertExitCode(0)->run();
 
         $this->assertTrue((bool) $overduePermission->fresh()?->is_due);
+        $this->assertTrue($overduePermission->fresh()?->regulation_status->equals(RegulationStatus::KADALUARSA()));
+        $this->assertTrue(app(SantriPermissionService::class)->hasOngoingPermission($overduePermission->santri_id));
         $this->assertFalse((bool) $onTimePermission->fresh()?->is_due);
 
         $firstCount = SantriViolation::query()
@@ -162,5 +166,6 @@ class EvaluateSantriPermissionsDueCommandTest extends TestCase
         $this->assertFalse((bool) $finishedScheduled->fresh()?->is_due);
         $this->assertFalse((bool) $finishedLetter->fresh()?->status);
         $this->assertFalse((bool) $overdueLetter->fresh()?->status);
+        $this->assertTrue($overduePermission->fresh()?->regulation_status->equals(RegulationStatus::KADALUARSA()));
     }
 }

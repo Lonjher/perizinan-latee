@@ -2,6 +2,7 @@
 
 use App\Models\User;
 use App\Services\DashboardService;
+use Database\Seeders\PermissionRoleSeeder;
 
 test('guests are redirected to the login page', function () {
     $response = $this->get(route('dashboard'));
@@ -9,7 +10,9 @@ test('guests are redirected to the login page', function () {
 });
 
 test('authenticated users can visit the dashboard', function () {
+    $this->seed(PermissionRoleSeeder::class);
     $user = User::factory()->create();
+    $user->assignRole('admin');
     $this->actingAs($user);
 
     $response = $this->get(route('dashboard'));

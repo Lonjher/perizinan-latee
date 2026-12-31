@@ -4,6 +4,8 @@ namespace Tests\Feature\Services;
 
 use App\Enums\RegulationStatus;
 use App\Enums\ViolationType;
+use App\Models\FormalInstitution;
+use App\Models\FormalInstitutionClass;
 use App\Models\PermissionExtension;
 use App\Models\PermissionLetter;
 use App\Models\Santri;
@@ -135,7 +137,15 @@ class SantriPermissionServiceTest extends TestCase
     {
         CarbonImmutable::setTestNow('2026-12-16');
 
+        $institution = FormalInstitution::factory()->create();
+        $institutionClass = FormalInstitutionClass::factory()->create([
+            'formal_institution_id' => $institution->id,
+        ]);
+        $santri = Santri::factory()->create([
+            'formal_institution_class_id' => $institutionClass->id,
+        ]);
         $permission = SantriPermission::factory()->create([
+            'santri_id' => $santri->id,
             'is_home' => true,
             'start_date' => '2026-12-10',
             'last_date' => '2026-12-14',
@@ -157,6 +167,7 @@ class SantriPermissionServiceTest extends TestCase
 
         $letter = PermissionLetter::factory()->create([
             'santri_permission_id' => $permission->id,
+            'formal_institution_id' => $institution->id,
             'effective_date' => '2026-12-14',
             'status' => false,
         ]);
@@ -185,6 +196,65 @@ class SantriPermissionServiceTest extends TestCase
         $this->assertTrue((bool) $freshLetter?->status);
         $this->assertSame('2026-12-16', $freshLetter?->effective_date?->toDateString());
         $this->assertTrue((bool) $freshLetter?->isCurrentlyValid());
+        $this->assertTrue($permission->fresh()?->regulation_status->equals(RegulationStatus::AKTIF()));
+    }
+
+    public function test_extension_with_past_deadline_keeps_permission_expired_and_deactivates_letters(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-16');
+
+        $permission = SantriPermission::factory()->create([
+            'start_date' => '2026-12-10',
+            'last_date' => '2026-12-14',
+            'effective_end_date' => '2026-12-14',
+            'regulation_status' => RegulationStatus::KADALUARSA(),
+            'is_due' => true,
+            'permission_status' => false,
+            'actual_finished_date' => null,
+        ]);
+        $letter = PermissionLetter::factory()->create([
+            'santri_permission_id' => $permission->id,
+            'status' => true,
+        ]);
+
+        $extension = app(SantriPermissionService::class)->extendPermission($permission, [
+            'last_new_permission_date' => '2026-12-15',
+            'submission_method' => 'offline',
+            'reason' => 'Batas perpanjangan masih terlewat',
+        ]);
+
+        $this->assertTrue($extension->fresh()?->is_due);
+        $this->assertTrue($permission->fresh()?->regulation_status->equals(RegulationStatus::KADALUARSA()));
+        $this->assertTrue($permission->fresh()?->is_due);
+        $this->assertFalse((bool) $letter->fresh()?->status);
+    }
+
+    public function test_expired_permission_can_be_extended_and_reactivated(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-16');
+
+        $permission = SantriPermission::factory()->create([
+            'start_date' => '2026-12-10',
+            'last_date' => '2026-12-14',
+            'effective_end_date' => '2026-12-14',
+            'regulation_status' => RegulationStatus::KADALUARSA(),
+            'is_due' => true,
+            'permission_status' => false,
+            'actual_finished_date' => null,
+        ]);
+
+        app(SantriPermissionService::class)->extendPermission($permission, [
+            'last_new_permission_date' => '2026-12-20',
+            'submission_method' => 'offline',
+            'reason' => 'Perpanjangan izin',
+        ]);
+
+        $this->assertTrue($permission->fresh()?->regulation_status->equals(RegulationStatus::AKTIF()));
+        $this->assertFalse((bool) $permission->fresh()?->is_due);
+        $this->assertDatabaseHas('santri_violations', [
+            'santri_permission_id' => $permission->id,
+            'violation_type' => ViolationType::LAMBAT_PERPANJANG()->value,
+        ]);
     }
 
     public function test_finish_permission_marks_completed_deactivates_letters_and_syncs_late_violation(): void
@@ -194,7 +264,8 @@ class SantriPermissionServiceTest extends TestCase
             'start_date' => '2026-12-10',
             'last_date' => '2026-12-14',
             'effective_end_date' => '2026-12-14',
-            'regulation_status' => RegulationStatus::AKTIF(),
+            'regulation_status' => RegulationStatus::KADALUARSA(),
+            'is_due' => true,
             'permission_status' => false,
             'actual_finished_date' => null,
         ]);

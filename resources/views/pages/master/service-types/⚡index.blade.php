@@ -28,6 +28,8 @@ new #[Title('Jenis Layanan')] class extends Component {
 
     public function delete(int $id): void
     {
+        abort_unless(auth()->user()?->hasRole('admin'), 403);
+
         $serviceType = ServiceType::query()->findOrFail($id);
         $serviceType->delete();
 

@@ -97,7 +97,6 @@ class SantriPermissionService
             ->whereNotIn('regulation_status', [
                 RegulationStatus::SELESAI()->value,
                 RegulationStatus::DITOLAK()->value,
-                RegulationStatus::KADALUARSA()->value,
             ])
             ->exists();
     }
@@ -149,8 +148,11 @@ class SantriPermissionService
             if ($lockedPermission->permission_status) {
                 throw new InvalidArgumentException('Perizinan yang sudah selesai tidak dapat diperpanjang.');
             }
-            if (! $lockedPermission->regulation_status->equals(RegulationStatus::AKTIF())) {
-                throw new InvalidArgumentException('Perizinan harus berstatus aktif sebelum diperpanjang.');
+            if (! $lockedPermission->regulation_status->equals(
+                RegulationStatus::AKTIF(),
+                RegulationStatus::KADALUARSA()
+            )) {
+                throw new InvalidArgumentException('Perizinan harus berstatus aktif atau kadaluarsa sebelum diperpanjang.');
             }
 
             $previousDeadline = $lockedPermission->effective_end_date ?? $lockedPermission->last_date;
@@ -163,6 +165,7 @@ class SantriPermissionService
                 throw new InvalidArgumentException('Tanggal perpanjangan tidak boleh mendahului batas akhir sebelumnya.');
             }
             $submittedDate = Carbon::parse($submittedAt ?? ($data['submitted_at'] ?? now()))->startOfDay();
+            $canReactivate = $newDeadline->greaterThanOrEqualTo(CarbonImmutable::today()->startOfDay());
 
             $nextCycle = ((int) PermissionExtension::query()
                 ->withTrashed()
@@ -177,14 +180,16 @@ class SantriPermissionService
                 'reason' => $data['reason'] ?? null,
                 'submission_method' => $data['submission_method'],
                 'attachment' => $data['attachment'] ?? null,
-                'is_due' => false,
+                'is_due' => ! $canReactivate,
                 'renewal_cycle' => $nextCycle,
             ]);
 
             $lockedPermission->update([
                 'effective_end_date' => $newDeadline,
-                'is_due' => false,
-                'regulation_status' => RegulationStatus::AKTIF(),
+                'is_due' => ! $canReactivate,
+                'regulation_status' => $canReactivate
+                    ? RegulationStatus::AKTIF()
+                    : RegulationStatus::KADALUARSA(),
             ]);
 
             $lateDays = $this->calculateLateDays($previousDeadline, $submittedDate);
@@ -220,7 +225,7 @@ class SantriPermissionService
             // Aktifkan kembali surat izin terakhir sesuai tanggal pengajuan perpanjangan
             // jika sebelumnya sempat dinonaktifkan saat jatuh tempo, atau terbitkan surat baru
             // jika belum pernah ada surat dan batas akhir baru masih berlaku.
-            if ($newDeadline->greaterThanOrEqualTo($submittedDate)) {
+            if ($canReactivate) {
                 $activeLetterIds = PermissionLetter::query()
                     ->where('santri_permission_id', $lockedPermission->getKey())
                     ->where('status', true)
@@ -264,6 +269,11 @@ class SantriPermissionService
                                 );
                             }
                         }
+                    } else {
+                        PermissionLetter::query()
+                            ->where('santri_permission_id', $lockedPermission->getKey())
+                            ->where('status', true)
+                            ->update(['status' => false]);
                     }
                 } else {
                     $santri = $lockedPermission->santri()->with('formalInstitutionClass')->first();
@@ -277,6 +287,11 @@ class SantriPermissionService
                         );
                     }
                 }
+            } else {
+                PermissionLetter::query()
+                    ->where('santri_permission_id', $lockedPermission->getKey())
+                    ->where('status', true)
+                    ->update(['status' => false]);
             }
 
             return $extension;

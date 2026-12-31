@@ -9,6 +9,8 @@ use Livewire\Attributes\Computed;
 use Livewire\Component;
 
 new class extends Component {
+    use \App\Livewire\Concerns\AuthorizesAdmin;
+
     public ?int $classId = null;
 
     public ?int $formal_institution_id = null;
@@ -23,6 +25,8 @@ new class extends Component {
 
     public function load(int $id): void
     {
+        $this->authorizeAdmin();
+
         $this->resetErrorBag();
         $this->resetValidation();
 
@@ -34,6 +38,8 @@ new class extends Component {
 
     public function save(): void
     {
+        $this->authorizeAdmin();
+
         $validated = $this->validate([
             'formal_institution_id' => ['required', 'integer', 'exists:formal_institutions,id'],
             'name' => [

@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\RegulationStatus;
 use App\Models\PermissionExtension;
 use App\Models\SantriPermission;
 use App\Models\User;
@@ -10,22 +11,29 @@ class PermissionExtensionPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->can('permission-extensions.view');
+        return $user->hasRole('admin') || $user->can('permission-extensions.view');
     }
 
     public function view(User $user, PermissionExtension $extension): bool
     {
-        return $user->can('permission-extensions.view');
+        return $user->hasRole('admin') || $user->can('permission-extensions.view');
     }
 
     public function create(User $user, ?SantriPermission $permission = null): bool
     {
-        if (! $user->can('permission-extensions.create') || ! $user->hasRole('kamtib')) {
+        if (! $user->hasRole('admin')
+            && (! $user->can('permission-extensions.create') || ! $user->hasRole('kamtib'))) {
             return false;
         }
 
         if ($permission !== null) {
-            if ($permission->isFinished() || $permission->regulation_status->isTerminal()) {
+            if (
+                $permission->isFinished()
+                || ! $permission->regulation_status->equals(
+                    RegulationStatus::AKTIF(),
+                    RegulationStatus::KADALUARSA()
+                )
+            ) {
                 return false;
             }
 
@@ -39,11 +47,37 @@ class PermissionExtensionPolicy
 
     public function update(User $user, PermissionExtension $extension): bool
     {
-        return $user->can('permission-extensions.update') && $user->hasRole('kamtib');
+        $permission = $extension->permission;
+        if (
+            ! $permission
+            || $permission->isFinished()
+            || ! $permission->regulation_status->equals(
+                RegulationStatus::AKTIF(),
+                RegulationStatus::KADALUARSA()
+            )
+        ) {
+            return false;
+        }
+
+        return $user->hasRole('admin')
+            || ($user->can('permission-extensions.update') && $user->hasRole('kamtib'));
     }
 
     public function delete(User $user, PermissionExtension $extension): bool
     {
-        return $user->can('permission-extensions.delete') && $user->hasRole('kamtib');
+        $permission = $extension->permission;
+        if (
+            ! $permission
+            || $permission->isFinished()
+            || ! $permission->regulation_status->equals(
+                RegulationStatus::AKTIF(),
+                RegulationStatus::KADALUARSA()
+            )
+        ) {
+            return false;
+        }
+
+        return $user->hasRole('admin')
+            || ($user->can('permission-extensions.delete') && $user->hasRole('kamtib'));
     }
 }

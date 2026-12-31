@@ -4,9 +4,6 @@ use App\Http\Controllers\ImpersonationController;
 use App\Models\PermissionLetter;
 use App\Services\PermissionLetterService;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Facades\Auth;
-
-Auth::loginUsingId(1);
 
 Route::view('/', 'welcome')->name('home');
 

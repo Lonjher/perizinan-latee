@@ -202,6 +202,7 @@ class PermissionLetterService
             $institution = $permission->santri?->formalInstitutionClass?->formalInstitution;
             if (! $institution instanceof FormalInstitution) {
                 $missingInstitution++;
+
                 continue;
             }
 
@@ -247,6 +248,7 @@ class PermissionLetterService
                     }
 
                     $skipped++;
+
                     return;
                 }
 
@@ -260,6 +262,7 @@ class PermissionLetterService
 
                 if ($revokedForTargetDate) {
                     $skipped++;
+
                     return;
                 }
 
@@ -315,6 +318,26 @@ class PermissionLetterService
             return PermissionLetter::query()
                 ->whereIn('id', $activeIds)
                 ->update(['status' => false]);
+        }, attempts: 3);
+    }
+
+    public function revokeLetter(PermissionLetter $letter): PermissionLetter
+    {
+        return DB::transaction(function () use ($letter): PermissionLetter {
+            $lockedLetter = PermissionLetter::query()
+                ->whereKey($letter->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (! $lockedLetter->status) {
+                throw ValidationException::withMessages([
+                    'letter' => 'Surat ini sudah dicabut.',
+                ]);
+            }
+
+            $lockedLetter->update(['status' => false]);
+
+            return $lockedLetter->fresh(['permission', 'formalInstitution']) ?? $lockedLetter;
         }, attempts: 3);
     }
 

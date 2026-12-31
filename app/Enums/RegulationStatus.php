@@ -43,6 +43,6 @@ final class RegulationStatus extends Enum
 
     public function isTerminal(): bool
     {
-        return $this->equals(self::SELESAI(), self::DITOLAK(), self::KADALUARSA());
+        return $this->equals(self::SELESAI(), self::DITOLAK());
     }
 }

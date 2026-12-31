@@ -40,7 +40,7 @@ class DashboardService
             '30d' => [$today->subDays(29), $today, '30 Hari Terakhir'],
             '90d' => [$today->subDays(89), $today, '90 Hari Terakhir'],
             'month' => [$today->startOfMonth(), $today->endOfMonth(), $today->translatedFormat('F Y')],
-            'year' => [$today->startOfYear(), $today->endOfYear(), 'Tahun ' . $today->year],
+            'year' => [$today->startOfYear(), $today->endOfYear(), 'Tahun '.$today->year],
             'all' => [null, null, 'Semua Waktu'],
             'custom' => $this->resolveCustomBounds($startDate, $endDate, $today),
             default => [$today->subDays(29), $today, '30 Hari Terakhir'],
@@ -87,7 +87,7 @@ class DashboardService
             [$from, $to] = [$to, $from];
         }
 
-        return [$from, $to, $from->format('d/m/Y') . ' – ' . $to->format('d/m/Y')];
+        return [$from, $to, $from->format('d/m/Y').' – '.$to->format('d/m/Y')];
     }
 
     /**
@@ -111,7 +111,7 @@ class DashboardService
             $cursor = $from->startOfWeek(CarbonImmutable::MONDAY);
             while ($cursor->lessThanOrEqualTo($to)) {
                 $keys[] = $cursor->toDateString();
-                $labels[] = 'Mgg ' . $cursor->format('d/m');
+                $labels[] = 'Mgg '.$cursor->format('d/m');
                 $cursor = $cursor->addWeek();
             }
         } else {
@@ -131,6 +131,13 @@ class DashboardService
      */
     private function bucketSql(string $column, string $granularity): string
     {
+        if (DB::getDriverName() === 'sqlite') {
+            return match ($granularity) {
+                'day' => "strftime('%Y-%m-%d', {$column})",
+                'week' => "strftime('%Y-%m-%d', date({$column}, '-' || ((strftime('%w', {$column}) + 6) % 7) || ' days'))",
+                default => "strftime('%Y-%m', {$column})",
+            };
+        }
         if (DB::getDriverName() === 'sqlite') {
             return match ($granularity) {
                 'day' => "strftime('%Y-%m-%d', {$column})",
@@ -188,7 +195,7 @@ class DashboardService
      */
     public function areaOptions(): array
     {
-        return DB::table('areas')->orderBy('name')->get(['id', 'name'])->all();
+        return DB::table('areas')->whereNull('deleted_at')->orderBy('name')->get(['id', 'name'])->all();
     }
 
     /**
@@ -196,7 +203,7 @@ class DashboardService
      */
     public function serviceTypeOptions(): array
     {
-        return DB::table('service_types')->orderBy('name')->get(['id', 'name'])->all();
+        return DB::table('service_types')->whereNull('deleted_at')->orderBy('name')->get(['id', 'name'])->all();
     }
 
     /**
@@ -204,7 +211,7 @@ class DashboardService
      */
     public function institutionOptions(): array
     {
-        return DB::table('formal_institutions')->orderBy('name')->get(['id', 'name'])->all();
+        return DB::table('formal_institutions')->whereNull('deleted_at')->orderBy('name')->get(['id', 'name'])->all();
     }
 
     /**
@@ -216,6 +223,8 @@ class DashboardService
     {
         $rows = DB::table('santri_permissions as sp')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
             ->when($isSick !== null, fn ($q) => $q->where('sp.is_sick', $isSick))
             ->when($period['from'] && $period['to'], fn ($q) => $q->whereBetween('sp.start_date', [
                 $period['from']->toDateString(),
@@ -274,7 +283,7 @@ class DashboardService
             ->selectRaw('COUNT(sp.id) as total')
             ->selectRaw('SUM(CASE WHEN sp.is_sick = 1 THEN 1 ELSE 0 END) as sick_total')
             ->selectRaw('SUM(CASE WHEN sp.is_sick = 0 THEN 1 ELSE 0 END) as non_sick_total')
-            ->selectRaw('SUM(CASE WHEN sp.is_due = 1 AND sp.permission_status = 0 THEN 1 ELSE 0 END) as due_active')
+            ->selectRaw("SUM(CASE WHEN sp.permission_status = 0 AND (sp.is_due = 1 OR sp.regulation_status = 'kadaluarsa') THEN 1 ELSE 0 END) as due_active")
             ->selectRaw('COUNT(DISTINCT CASE WHEN sp.is_sick = 1 THEN sp.santri_id END) as unique_sick_santris')
             ->first();
 
@@ -300,6 +309,7 @@ class DashboardService
 
         $letterStats = DB::table('permission_letters')
             ->when($from && $to, fn ($q) => $q->whereBetween('created_at', [$from->startOfDay(), $to->endOfDay()]))
+            ->whereNull('deleted_at')
             ->selectRaw('COUNT(id) as total_letters')
             ->selectRaw('SUM(CASE WHEN print_count > 0 THEN 1 ELSE 0 END) as printed_unique')
             ->selectRaw('COALESCE(SUM(print_count), 0) as total_prints')
@@ -309,6 +319,7 @@ class DashboardService
         $permBucketSql = $this->bucketSql('start_date', $granularity);
         $permTrend = DB::table('santri_permissions')
             ->whereBetween('start_date', [$chartFrom->toDateString(), $chartTo->toDateString()])
+            ->whereNull('deleted_at')
             ->selectRaw("{$permBucketSql} as bucket")
             ->selectRaw('SUM(CASE WHEN is_sick = 1 THEN 1 ELSE 0 END) as sick')
             ->selectRaw('SUM(CASE WHEN is_sick = 0 THEN 1 ELSE 0 END) as necessity')
@@ -319,6 +330,7 @@ class DashboardService
         $vioBucketSql = $this->bucketSql('created_at', $granularity);
         $vioTrend = DB::table('santri_violations')
             ->whereBetween('created_at', [$chartFrom->startOfDay(), $chartTo->endOfDay()])
+            ->whereNull('deleted_at')
             ->selectRaw("{$vioBucketSql} as bucket, COUNT(id) as total")
             ->groupByRaw($vioBucketSql)
             ->pluck('total', 'bucket');
@@ -326,16 +338,12 @@ class DashboardService
         $extBucketSql = $this->bucketSql('created_at', $granularity);
         $extTrend = DB::table('permission_extensions')
             ->whereBetween('created_at', [$chartFrom->startOfDay(), $chartTo->endOfDay()])
+            ->whereNull('deleted_at')
             ->selectRaw("{$extBucketSql} as bucket, COUNT(id) as total")
             ->groupByRaw($extBucketSql)
             ->pluck('total', 'bucket');
 
         $statusBreakdown = $this->permissionStatusBreakdown($period);
-
-        // Ringkasan 3 Pilar (Top 5)
-        $dok = $this->dokSummary($period);
-        $kamtib = $this->kamtibSummary($period);
-        $bk = $this->bkSummary($period);
 
         return [
             'master' => $master,
@@ -402,14 +410,146 @@ class DashboardService
                     'borderWidth' => 0,
                 ]],
             ],
-            'top_anamnesias' => array_slice($dok['anamnesia_breakdown'], 0, 5),
-            'top_areas_violation' => array_slice(
-                collect($kamtib['area_breakdown'])->sortByDesc('violations_count')->values()->all(),
-                0,
-                5
-            ),
-            'top_institutions' => array_slice($bk['institution_breakdown'], 0, 5),
+            'top_anamnesias' => $this->topAnamnesias($period),
+            'top_areas_violation' => $this->topAreasByViolation($period),
+            'top_institutions' => $this->topInstitutions($period),
         ];
+    }
+
+    /**
+     * @return array<int, array{id: int, name: string, unique_santris: int, total_cases: int}>
+     */
+    private function topAnamnesias(array $period): array
+    {
+        $firstCases = DB::table('permission_anamnesias as pa')
+            ->join('santri_permissions as sp', 'sp.id', '=', 'pa.santri_permission_id')
+            ->join('santris as s', 's.id', '=', 'sp.santri_id')
+            ->where('sp.is_sick', true)
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
+            ->when(
+                $period['from'] && $period['to'],
+                fn ($query) => $query->whereBetween('sp.start_date', [
+                    $period['from']->toDateString(),
+                    $period['to']->toDateString(),
+                ])
+            )
+            ->selectRaw('pa.anamnesia_id, sp.santri_id, COUNT(sp.id) as cases_count')
+            ->groupBy('pa.anamnesia_id', 'sp.santri_id');
+
+        return DB::query()
+            ->fromSub($firstCases, 'fp')
+            ->join('anamnesias as an', 'an.id', '=', 'fp.anamnesia_id')
+            ->whereNull('an.deleted_at')
+            ->selectRaw('an.id, an.name, COUNT(fp.santri_id) as unique_santris, SUM(fp.cases_count) as total_cases')
+            ->groupBy('an.id', 'an.name')
+            ->orderByDesc('unique_santris')
+            ->limit(5)
+            ->get()
+            ->map(fn ($row): array => [
+                'id' => (int) $row->id,
+                'name' => $row->name,
+                'unique_santris' => (int) $row->unique_santris,
+                'total_cases' => (int) $row->total_cases,
+            ])
+            ->all();
+    }
+
+    /**
+     * @return array<int, array{id: int, name: string, permissions_count: int, violations_count: int}>
+     */
+    private function topAreasByViolation(array $period): array
+    {
+        $permissionCounts = DB::table('santri_permissions as sp')
+            ->join('santris as s', 's.id', '=', 'sp.santri_id')
+            ->leftJoin('areas as a', 'a.id', '=', 's.area_id')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
+            ->whereNull('a.deleted_at')
+            ->when(
+                $period['from'] && $period['to'],
+                fn ($query) => $query->whereBetween('sp.start_date', [
+                    $period['from']->toDateString(),
+                    $period['to']->toDateString(),
+                ])
+            )
+            ->selectRaw('s.area_id, a.name, COUNT(sp.id) as permissions_count')
+            ->groupBy('s.area_id', 'a.name')
+            ->get()
+            ->keyBy(fn ($row): int => (int) ($row->area_id ?? 0));
+
+        $violationCounts = DB::table('santri_violations as v')
+            ->join('santri_permissions as sp', 'sp.id', '=', 'v.santri_permission_id')
+            ->join('santris as s', 's.id', '=', 'sp.santri_id')
+            ->leftJoin('areas as a', 'a.id', '=', 's.area_id')
+            ->whereNull('v.deleted_at')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
+            ->whereNull('a.deleted_at')
+            ->when(
+                $period['from'] && $period['to'],
+                fn ($query) => $query->whereBetween('v.created_at', [
+                    $period['from']->startOfDay(),
+                    $period['to']->endOfDay(),
+                ])
+            )
+            ->selectRaw('s.area_id, a.name, COUNT(v.id) as violations_count')
+            ->groupBy('s.area_id', 'a.name')
+            ->get()
+            ->keyBy(fn ($row): int => (int) ($row->area_id ?? 0));
+
+        return $permissionCounts->keys()
+            ->merge($violationCounts->keys())
+            ->unique()
+            ->map(function (int $areaId) use ($permissionCounts, $violationCounts): array {
+                $permissions = $permissionCounts->get($areaId);
+                $violations = $violationCounts->get($areaId);
+
+                return [
+                    'id' => $areaId,
+                    'name' => $permissions?->name ?? $violations?->name ?? 'Tanpa Area',
+                    'permissions_count' => (int) ($permissions?->permissions_count ?? 0),
+                    'violations_count' => (int) ($violations?->violations_count ?? 0),
+                ];
+            })
+            ->sortByDesc(fn (array $row): int => $row['violations_count'])
+            ->take(5)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return array<int, array{id: int, name: string, total_permissions: int, unique_santris: int}>
+     */
+    private function topInstitutions(array $period): array
+    {
+        return DB::table('santri_permissions as sp')
+            ->join('santris as s', 's.id', '=', 'sp.santri_id')
+            ->leftJoin('formal_institution_classes as fic', 'fic.id', '=', 's.formal_institution_class_id')
+            ->leftJoin('formal_institutions as fi', 'fi.id', '=', 'fic.formal_institution_id')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
+            ->whereNull('fic.deleted_at')
+            ->whereNull('fi.deleted_at')
+            ->when(
+                $period['from'] && $period['to'],
+                fn ($query) => $query->whereBetween('sp.start_date', [
+                    $period['from']->toDateString(),
+                    $period['to']->toDateString(),
+                ])
+            )
+            ->selectRaw('fi.id, fi.name, COUNT(sp.id) as total_permissions, COUNT(DISTINCT sp.santri_id) as unique_santris')
+            ->groupBy('fi.id', 'fi.name')
+            ->orderByDesc('total_permissions')
+            ->limit(5)
+            ->get()
+            ->map(fn ($row): array => [
+                'id' => (int) ($row->id ?? 0),
+                'name' => $row->name ?? 'Tanpa Lembaga',
+                'total_permissions' => (int) $row->total_permissions,
+                'unique_santris' => (int) $row->unique_santris,
+            ])
+            ->all();
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -435,6 +575,8 @@ class DashboardService
         $uniqueSickSantris = DB::table('santri_permissions as sp')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
             ->where('sp.is_sick', true)
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
             ->when($from && $to, fn ($q) => $q->whereBetween('sp.start_date', [$from->toDateString(), $to->toDateString()]))
             ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
             ->when($serviceTypeId, fn ($q) => $q->where('sp.service_type_id', $serviceTypeId))
@@ -446,6 +588,8 @@ class DashboardService
             ->join('santri_permissions as sp', 'sp.id', '=', 'pa.santri_permission_id')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
             ->where('sp.is_sick', true)
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
             ->when($from && $to, fn ($q) => $q->whereBetween('sp.start_date', [$from->toDateString(), $to->toDateString()]))
             ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
             ->when($serviceTypeId, fn ($q) => $q->where('sp.service_type_id', $serviceTypeId))
@@ -455,6 +599,7 @@ class DashboardService
         $anamnesiaBreakdown = DB::query()
             ->fromSub($anamnesiaFirstSub, 'fp')
             ->join('anamnesias as an', 'an.id', '=', 'fp.anamnesia_id')
+            ->whereNull('an.deleted_at')
             ->selectRaw('an.id, an.name, COUNT(fp.santri_id) as unique_santris, SUM(fp.cases_count) as total_cases')
             ->groupBy('an.id', 'an.name')
             ->orderByDesc('unique_santris')
@@ -492,6 +637,8 @@ class DashboardService
         $areaFirstSub = DB::table('santri_permissions as sp')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
             ->where('sp.is_sick', true)
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
             ->when($from && $to, fn ($q) => $q->whereBetween('sp.start_date', [$from->toDateString(), $to->toDateString()]))
             ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
             ->when($serviceTypeId, fn ($q) => $q->where('sp.service_type_id', $serviceTypeId))
@@ -501,6 +648,7 @@ class DashboardService
         $areaBreakdown = DB::query()
             ->fromSub($areaFirstSub, 'fa')
             ->leftJoin('areas as a', 'a.id', '=', 'fa.area_id')
+            ->whereNull('a.deleted_at')
             ->selectRaw('a.id, a.name, COUNT(fa.santri_id) as unique_santris, SUM(fa.cases_count) as total_cases')
             ->groupBy('a.id', 'a.name')
             ->orderByDesc('unique_santris')
@@ -537,6 +685,8 @@ class DashboardService
         $serviceFirstSub = DB::table('santri_permissions as sp')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
             ->where('sp.is_sick', true)
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
             ->when($from && $to, fn ($q) => $q->whereBetween('sp.start_date', [$from->toDateString(), $to->toDateString()]))
             ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
             ->when($serviceTypeId, fn ($q) => $q->where('sp.service_type_id', $serviceTypeId))
@@ -546,6 +696,7 @@ class DashboardService
         $serviceBreakdown = DB::query()
             ->fromSub($serviceFirstSub, 'fs')
             ->leftJoin('service_types as st', 'st.id', '=', 'fs.service_type_id')
+            ->whereNull('st.deleted_at')
             ->selectRaw('st.id, st.name, COUNT(fs.santri_id) as unique_santris, SUM(fs.cases_count) as total_cases')
             ->groupBy('st.id', 'st.name')
             ->orderByDesc('unique_santris')
@@ -632,6 +783,8 @@ class DashboardService
         // Totals
         $totalPermissions = DB::table('santri_permissions as sp')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
             ->when($from && $to, fn ($q) => $q->whereBetween('sp.start_date', [$from->toDateString(), $to->toDateString()]))
             ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
             ->count('sp.id');
@@ -639,6 +792,9 @@ class DashboardService
         $violationStats = DB::table('santri_violations as v')
             ->join('santri_permissions as sp', 'sp.id', '=', 'v.santri_permission_id')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
+            ->whereNull('v.deleted_at')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
             ->when($from && $to, fn ($q) => $q->whereBetween('v.created_at', [$from->startOfDay(), $to->endOfDay()]))
             ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
             ->selectRaw('COUNT(v.id) as total')
@@ -649,6 +805,9 @@ class DashboardService
         $extensionStats = DB::table('permission_extensions as pe')
             ->join('santri_permissions as sp', 'sp.id', '=', 'pe.santri_permission_id')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
+            ->whereNull('pe.deleted_at')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
             ->when($from && $to, fn ($q) => $q->whereBetween('pe.created_at', [$from->startOfDay(), $to->endOfDay()]))
             ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
             ->selectRaw('COUNT(pe.id) as total')
@@ -659,6 +818,8 @@ class DashboardService
         $pBucket = $this->bucketSql('sp.start_date', $granularity);
         $permTrend = DB::table('santri_permissions as sp')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
             ->whereBetween('sp.start_date', [$chartFrom->toDateString(), $chartTo->toDateString()])
             ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
             ->selectRaw("{$pBucket} as bucket, COUNT(sp.id) as total")
@@ -669,6 +830,9 @@ class DashboardService
         $vioTrend = DB::table('santri_violations as v')
             ->join('santri_permissions as sp', 'sp.id', '=', 'v.santri_permission_id')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
+            ->whereNull('v.deleted_at')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
             ->whereBetween('v.created_at', [$chartFrom->startOfDay(), $chartTo->endOfDay()])
             ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
             ->selectRaw("{$vBucket} as bucket, COUNT(v.id) as total")
@@ -679,6 +843,9 @@ class DashboardService
         $extTrend = DB::table('permission_extensions as pe')
             ->join('santri_permissions as sp', 'sp.id', '=', 'pe.santri_permission_id')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
+            ->whereNull('pe.deleted_at')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
             ->whereBetween('pe.created_at', [$chartFrom->startOfDay(), $chartTo->endOfDay()])
             ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
             ->selectRaw("{$eBucket} as bucket, COUNT(pe.id) as total")
@@ -689,6 +856,9 @@ class DashboardService
         $permByArea = DB::table('santri_permissions as sp')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
             ->leftJoin('areas as a', 'a.id', '=', 's.area_id')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
+            ->whereNull('a.deleted_at')
             ->when($from && $to, fn ($q) => $q->whereBetween('sp.start_date', [$from->toDateString(), $to->toDateString()]))
             ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
             ->selectRaw('s.area_id, a.name, COUNT(sp.id) as total')
@@ -700,6 +870,10 @@ class DashboardService
             ->join('santri_permissions as sp', 'sp.id', '=', 'v.santri_permission_id')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
             ->leftJoin('areas as a', 'a.id', '=', 's.area_id')
+            ->whereNull('v.deleted_at')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
+            ->whereNull('a.deleted_at')
             ->when($from && $to, fn ($q) => $q->whereBetween('v.created_at', [$from->startOfDay(), $to->endOfDay()]))
             ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
             ->selectRaw('s.area_id, a.name, COUNT(v.id) as total')
@@ -723,23 +897,30 @@ class DashboardService
         $permByRoom = DB::table('santri_permissions as sp')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
             ->leftJoin('areas as a', 'a.id', '=', 's.area_id')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
+            ->whereNull('a.deleted_at')
             ->when($from && $to, fn ($q) => $q->whereBetween('sp.start_date', [$from->toDateString(), $to->toDateString()]))
             ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
             ->selectRaw("s.area_id, a.name as area_name, COALESCE(NULLIF(TRIM(s.room_number), ''), '-') as room_number, COUNT(sp.id) as total")
             ->groupByRaw("s.area_id, a.name, COALESCE(NULLIF(TRIM(s.room_number), ''), '-')")
             ->get()
-            ->keyBy(fn ($r) => ((int) ($r->area_id ?? 0)) . '|' . $r->room_number);
+            ->keyBy(fn ($r) => ((int) ($r->area_id ?? 0)).'|'.$r->room_number);
 
         $vioByRoom = DB::table('santri_violations as v')
             ->join('santri_permissions as sp', 'sp.id', '=', 'v.santri_permission_id')
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
             ->leftJoin('areas as a', 'a.id', '=', 's.area_id')
+            ->whereNull('v.deleted_at')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
+            ->whereNull('a.deleted_at')
             ->when($from && $to, fn ($q) => $q->whereBetween('v.created_at', [$from->startOfDay(), $to->endOfDay()]))
             ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
             ->selectRaw("s.area_id, a.name as area_name, COALESCE(NULLIF(TRIM(s.room_number), ''), '-') as room_number, COUNT(v.id) as total")
             ->groupByRaw("s.area_id, a.name, COALESCE(NULLIF(TRIM(s.room_number), ''), '-')")
             ->get()
-            ->keyBy(fn ($r) => ((int) ($r->area_id ?? 0)) . '|' . $r->room_number);
+            ->keyBy(fn ($r) => ((int) ($r->area_id ?? 0)).'|'.$r->room_number);
 
         $roomBreakdown = $permByRoom->keys()->merge($vioByRoom->keys())->unique()->map(function (string $key) use ($permByRoom, $vioByRoom): array {
             $p = $permByRoom->get($key);
@@ -834,7 +1015,7 @@ class DashboardService
             'room_chart' => [
                 'type' => 'bar',
                 'horizontal' => true,
-                'labels' => array_map(fn ($r) => $r['area_name'] . ' · Kmr ' . $r['room_number'], array_slice($roomBreakdown, 0, 10)),
+                'labels' => array_map(fn ($r) => $r['area_name'].' · Kmr '.$r['room_number'], array_slice($roomBreakdown, 0, 10)),
                 'datasets' => [
                     [
                         'label' => 'Perizinan',
@@ -873,6 +1054,9 @@ class DashboardService
 
         // Base filter helper untuk lembaga & area
         $applyOrgFilters = function ($query) use ($institutionId, $areaId): void {
+            $query->whereNull('sp.deleted_at')
+                ->whereNull('s.deleted_at')
+                ->whereNull('fic.deleted_at');
             if ($areaId) {
                 $query->where('s.area_id', $areaId);
             }
@@ -910,16 +1094,21 @@ class DashboardService
             ->count('sp.id');
 
         $letterStats = DB::table('permission_letters as pl')
+            ->join('santri_permissions as sp', 'sp.id', '=', 'pl.santri_permission_id')
+            ->join('santris as s', 's.id', '=', 'sp.santri_id')
+            ->leftJoin('formal_institution_classes as fic', 'fic.id', '=', 's.formal_institution_class_id')
             ->when($institutionId, fn ($q) => $q->where('pl.formal_institution_id', $institutionId))
-            ->when($areaId, function ($q) use ($areaId): void {
-                $q->join('santri_permissions as sp', 'sp.id', '=', 'pl.santri_permission_id')
-                    ->join('santris as s', 's.id', '=', 'sp.santri_id')
-                    ->where('s.area_id', $areaId);
-            })
+            ->when($areaId, fn ($q) => $q->where('s.area_id', $areaId))
+            ->when($institutionId, fn ($q) => $q->where('fic.formal_institution_id', $institutionId))
+            ->when($from && $to, fn ($q) => $q->whereBetween('pl.created_at', [$from->startOfDay(), $to->endOfDay()]))
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
+            ->whereNull('fic.deleted_at')
+            ->whereNull('pl.deleted_at')
             ->selectRaw('COUNT(pl.id) as total_letters')
             ->selectRaw('SUM(CASE WHEN pl.print_count > 0 THEN 1 ELSE 0 END) as printed_unique')
             ->selectRaw('COALESCE(SUM(pl.print_count), 0) as total_prints')
-            ->selectRaw('SUM(CASE WHEN pl.print_count = 0 THEN 1 ELSE 0 END) as unprinted')
+            ->selectRaw('SUM(CASE WHEN pl.print_count = 0 AND pl.status = 1 THEN 1 ELSE 0 END) as unprinted')
             ->first();
 
         // Tren Fluktuasi Perizinan per Periode
@@ -941,6 +1130,10 @@ class DashboardService
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
             ->leftJoin('formal_institution_classes as fic', 'fic.id', '=', 's.formal_institution_class_id')
             ->leftJoin('formal_institutions as fi', 'fi.id', '=', 'fic.formal_institution_id')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
+            ->whereNull('fic.deleted_at')
+            ->whereNull('fi.deleted_at')
             ->when($from && $to, fn ($q) => $q->whereBetween('sp.start_date', [$from->toDateString(), $to->toDateString()]))
             ->tap($applyOrgFilters)
             ->selectRaw('fi.id, fi.name, COUNT(sp.id) as total_permissions, COUNT(DISTINCT sp.santri_id) as unique_santris')
@@ -960,6 +1153,10 @@ class DashboardService
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
             ->leftJoin('formal_institution_classes as fic', 'fic.id', '=', 's.formal_institution_class_id')
             ->leftJoin('areas as a', 'a.id', '=', 's.area_id')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
+            ->whereNull('fic.deleted_at')
+            ->whereNull('a.deleted_at')
             ->when($from && $to, fn ($q) => $q->whereBetween('sp.start_date', [$from->toDateString(), $to->toDateString()]))
             ->tap($applyOrgFilters)
             ->selectRaw('a.id, a.name, COUNT(sp.id) as total_permissions, COUNT(DISTINCT sp.santri_id) as unique_santris')
@@ -979,6 +1176,10 @@ class DashboardService
             ->join('santris as s', 's.id', '=', 'sp.santri_id')
             ->leftJoin('formal_institution_classes as fic', 'fic.id', '=', 's.formal_institution_class_id')
             ->leftJoin('areas as a', 'a.id', '=', 's.area_id')
+            ->whereNull('sp.deleted_at')
+            ->whereNull('s.deleted_at')
+            ->whereNull('fic.deleted_at')
+            ->whereNull('a.deleted_at')
             ->when($from && $to, fn ($q) => $q->whereBetween('sp.start_date', [$from->toDateString(), $to->toDateString()]))
             ->tap($applyOrgFilters)
             ->selectRaw("a.name as area_name, COALESCE(NULLIF(TRIM(s.room_number), ''), '-') as room_number, COUNT(sp.id) as total_permissions, COUNT(DISTINCT sp.santri_id) as unique_santris")

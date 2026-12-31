@@ -60,6 +60,12 @@ class SantriImportService
                 'example' => '2010-05-14',
             ],
             [
+                'column' => 'address',
+                'required' => false,
+                'notes' => 'Alamat tempat tinggal santri.',
+                'example' => 'Sumenep',
+            ],
+            [
                 'column' => 'formal_institution_class_id',
                 'required' => true,
                 'notes' => 'Pilih dari dropdown dengan format <code>Nama Lembaga - Nama Kelas</code> sesuai data master <strong>Kelas</strong>.',
@@ -100,7 +106,7 @@ class SantriImportService
 
     public function buildTemplate(): Spreadsheet
     {
-        $spreadsheet = new Spreadsheet();
+        $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Data Santri');
 
@@ -135,8 +141,8 @@ class SantriImportService
             $colIndexByName[$col['column']] = $colLetter;
 
             // Header
-            $sheet->setCellValue($colLetter . '1', $col['column']);
-            $sheet->getStyle($colLetter . '1')->applyFromArray([
+            $sheet->setCellValue($colLetter.'1', $col['column']);
+            $sheet->getStyle($colLetter.'1')->applyFromArray([
                 'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
                 'fill' => [
                     'fillType' => Fill::FILL_SOLID,
@@ -153,7 +159,7 @@ class SantriImportService
                 default => $col['example'],
             };
 
-            $sheet->setCellValueExplicit($colLetter . '2', (string) $example, DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit($colLetter.'2', (string) $example, DataType::TYPE_STRING);
             $sheet->getColumnDimension($colLetter)->setAutoSize(true);
         }
 
@@ -164,7 +170,7 @@ class SantriImportService
         // Kolom A: Daftar Kelas
         $refSheet->setCellValue('A1', 'Kelas');
         foreach ($classes as $i => $className) {
-            $refSheet->setCellValueExplicit('A' . ($i + 2), (string) $className, DataType::TYPE_STRING);
+            $refSheet->setCellValueExplicit('A'.($i + 2), (string) $className, DataType::TYPE_STRING);
         }
 
         // Kolom B: Daftar Area, Kolom C: Nama Named Range kamar untuk VLOOKUP
@@ -173,26 +179,26 @@ class SantriImportService
 
         foreach ($areas as $i => $area) {
             $row = $i + 2;
-            $rangeName = 'ROOM_AREA_' . $area->id;
+            $rangeName = 'ROOM_AREA_'.$area->id;
 
-            $refSheet->setCellValueExplicit('B' . $row, (string) $area->name, DataType::TYPE_STRING);
-            $refSheet->setCellValueExplicit('C' . $row, $rangeName, DataType::TYPE_STRING);
+            $refSheet->setCellValueExplicit('B'.$row, (string) $area->name, DataType::TYPE_STRING);
+            $refSheet->setCellValueExplicit('C'.$row, $rangeName, DataType::TYPE_STRING);
 
             // Daftar nomor kamar untuk area ini ditaruh di kolom D, E, F, ...
             $roomColLetter = Coordinate::stringFromColumnIndex(4 + $i);
-            $refSheet->setCellValue($roomColLetter . '1', $rangeName);
+            $refSheet->setCellValue($roomColLetter.'1', $rangeName);
 
             $roomCount = max(0, (int) $area->room_count);
             if ($roomCount > 0) {
                 for ($r = 1; $r <= $roomCount; $r++) {
-                    $refSheet->setCellValueExplicit($roomColLetter . ($r + 1), (string) $r, DataType::TYPE_STRING);
+                    $refSheet->setCellValueExplicit($roomColLetter.($r + 1), (string) $r, DataType::TYPE_STRING);
                 }
 
                 $spreadsheet->addNamedRange(
                     new NamedRange(
                         $rangeName,
                         $refSheet,
-                        '$' . $roomColLetter . '$2:$' . $roomColLetter . '$' . ($roomCount + 1)
+                        '$'.$roomColLetter.'$2:$'.$roomColLetter.'$'.($roomCount + 1)
                     )
                 );
             }
@@ -209,16 +215,16 @@ class SantriImportService
         $statusCol = $colIndexByName['status'];
 
         $classFormula = $classes->isNotEmpty()
-            ? '=Referensi!$A$2:$A$' . ($classes->count() + 1)
+            ? '=Referensi!$A$2:$A$'.($classes->count() + 1)
             : null;
 
         $areaCount = $areas->count();
         $areaFormula = $areaCount > 0
-            ? '=Referensi!$B$2:$B$' . ($areaCount + 1)
+            ? '=Referensi!$B$2:$B$'.($areaCount + 1)
             : null;
 
         $areaLookupRange = $areaCount > 0
-            ? 'Referensi!$B$2:$C$' . ($areaCount + 1)
+            ? 'Referensi!$B$2:$C$'.($areaCount + 1)
             : null;
 
         for ($r = 2; $r <= $maxRow; $r++) {
@@ -226,7 +232,7 @@ class SantriImportService
             if ($classFormula !== null) {
                 $this->applyListValidation(
                     sheet: $sheet,
-                    cell: $classCol . $r,
+                    cell: $classCol.$r,
                     formula: $classFormula,
                     promptTitle: 'Pilih Kelas',
                     promptMessage: 'Silakan pilih kelas dari daftar yang tersedia.',
@@ -238,7 +244,7 @@ class SantriImportService
             if ($areaFormula !== null) {
                 $this->applyListValidation(
                     sheet: $sheet,
-                    cell: $areaCol . $r,
+                    cell: $areaCol.$r,
                     formula: $areaFormula,
                     promptTitle: 'Pilih Asrama / Area',
                     promptMessage: 'Silakan pilih asrama/area dari daftar yang tersedia.',
@@ -250,8 +256,8 @@ class SantriImportService
             if ($areaLookupRange !== null) {
                 $this->applyListValidation(
                     sheet: $sheet,
-                    cell: $roomCol . $r,
-                    formula: '=INDIRECT(VLOOKUP(' . $areaCol . $r . ',' . $areaLookupRange . ',2,FALSE))',
+                    cell: $roomCol.$r,
+                    formula: '=INDIRECT(VLOOKUP('.$areaCol.$r.','.$areaLookupRange.',2,FALSE))',
                     promptTitle: 'Pilih Nomor Kamar',
                     promptMessage: 'Pilih area terlebih dahulu untuk menampilkan nomor kamar yang sesuai.',
                     errorMessage: 'Nomor kamar tidak sesuai dengan area yang dipilih.'
@@ -261,7 +267,7 @@ class SantriImportService
             // Dropdown Status
             $this->applyListValidation(
                 sheet: $sheet,
-                cell: $statusCol . $r,
+                cell: $statusCol.$r,
                 formula: '"aktif,nonaktif"',
                 promptTitle: 'Pilih Status',
                 promptMessage: 'Pilih aktif atau nonaktif.',
@@ -307,7 +313,7 @@ class SantriImportService
             $sheet = $spreadsheet->getSheet(0);
             $rawRows = $sheet->toArray(null, true, true, false);
         } catch (\Throwable $e) {
-            return ['rows' => [], 'error' => 'Gagal membaca file Excel: ' . $e->getMessage()];
+            return ['rows' => [], 'error' => 'Gagal membaca file Excel: '.$e->getMessage()];
         }
 
         if (count($rawRows) < 2) {
@@ -326,7 +332,7 @@ class SantriImportService
         if (! empty($missing)) {
             return [
                 'rows' => [],
-                'error' => 'Kolom wajib tidak ditemukan: ' . implode(', ', $missing) . '. Gunakan template Excel yang disediakan.',
+                'error' => 'Kolom wajib tidak ditemukan: '.implode(', ', $missing).'. Gunakan template Excel yang disediakan.',
             ];
         }
 
@@ -363,7 +369,7 @@ class SantriImportService
             }
         }
 
-        $existingNis = Santri::query()->pluck('id', 'nis')->all();
+        $existingNis = Santri::withTrashed()->pluck('id', 'nis')->all();
 
         $rows = [];
         $seenNis = [];
@@ -387,6 +393,7 @@ class SantriImportService
             $nis = trim((string) ($assoc['nis'] ?? ''));
             $name = trim((string) ($assoc['name'] ?? ''));
             $birthPlace = trim((string) ($assoc['birth_place'] ?? ''));
+            $address = trim((string) ($assoc['address'] ?? ''));
             $birthDateRaw = $assoc['birth_date'] ?? null;
             $className = trim((string) ($assoc['formal_institution_class_id'] ?? ''));
             $areaName = trim((string) ($assoc['area_id'] ?? ''));
@@ -477,6 +484,7 @@ class SantriImportService
                     'name' => $name,
                     'birth_place' => $birthPlace !== '' ? $birthPlace : null,
                     'birth_date' => $birthDate,
+                    'address' => $address !== '' ? $address : null,
                     'formal_institution_class_id' => $classId,
                     'class_label' => $className !== '' ? $className : null,
                     'area_id' => $areaId,
@@ -543,7 +551,7 @@ class SantriImportService
         );
 
         $batch = Bus::batch($jobs)
-            ->name('Import Santri #' . $import->id)
+            ->name('Import Santri #'.$import->id)
             ->allowFailures()
             ->dispatch();
 

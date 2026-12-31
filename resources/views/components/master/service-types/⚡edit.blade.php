@@ -7,10 +7,14 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
 new class extends Component {
+    use \App\Livewire\Concerns\AuthorizesAdmin;
+
     public ServiceTypeForm $form;
 
     public function load(int $id): void
     {
+        $this->authorizeAdmin();
+
         $this->resetErrorBag();
         $this->resetValidation();
         $this->form->reset();
@@ -21,6 +25,8 @@ new class extends Component {
 
     public function save(): void
     {
+        $this->authorizeAdmin();
+
         try {
             $this->form->save();
 

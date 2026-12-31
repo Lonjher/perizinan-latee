@@ -6,12 +6,16 @@ use Illuminate\Validation\Rule;
 use Livewire\Component;
 
 new class extends Component {
+    use \App\Livewire\Concerns\AuthorizesAdmin;
+
     public ?int $anamnesiaId = null;
 
     public string $name = '';
 
     public function load(int $id): void
     {
+        $this->authorizeAdmin();
+
         $this->resetErrorBag();
         $this->resetValidation();
 
@@ -22,6 +26,8 @@ new class extends Component {
 
     public function save(): void
     {
+        $this->authorizeAdmin();
+
         $validated = $this->validate([
             'name' => [
                 'required',

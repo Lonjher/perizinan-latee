@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -22,7 +23,11 @@ new #[Title('Perizinan Santri')]
 
     public string $categoryFilter = ''; // '' | 'sakit' | 'non_sakit'
 
+    #[Url(as: 'status')]
     public string $statusFilter = '';
+
+    #[Url]
+    public string $sort = 'latest';
 
     public function updatedSearch(): void
     {
@@ -44,9 +49,14 @@ new #[Title('Perizinan Santri')]
         $this->resetPage();
     }
 
+    public function updatedSort(): void
+    {
+        $this->resetPage();
+    }
+
     public function resetFilters(): void
     {
-        $this->reset(['search', 'typeFilter', 'categoryFilter', 'statusFilter']);
+        $this->reset(['search', 'typeFilter', 'categoryFilter', 'statusFilter', 'sort']);
         $this->resetPage();
     }
 
@@ -121,7 +131,7 @@ new #[Title('Perizinan Santri')]
             ->when($this->statusFilter !== '', function ($query): void {
                 $query->where('regulation_status', $this->statusFilter);
             })
-            ->latest()
+            ->when($this->sort === 'oldest', fn ($query) => $query->oldest(), fn ($query) => $query->latest())
             ->paginate(10);
     }
 };
@@ -226,6 +236,9 @@ new #[Title('Perizinan Santri')]
                     </flux:select.option>
                     <flux:select.option value="{{ RegulationStatus::DITOLAK()->value }}">
                         {{ RegulationStatus::DITOLAK()->label }}
+                    </flux:select.option>
+                    <flux:select.option value="{{ RegulationStatus::SELESAI()->value }}">
+                        {{ RegulationStatus::SELESAI()->label }}
                     </flux:select.option>
                     <flux:select.option value="{{ RegulationStatus::KADALUARSA()->value }}">
                         {{ RegulationStatus::KADALUARSA()->label }}
@@ -444,5 +457,4 @@ new #[Title('Perizinan Santri')]
     <livewire:permissions.detail />
     <livewire:permissions.finish />
     <livewire:permission-extensions.create />
-    <livewire:permissions.finish />
 </div>

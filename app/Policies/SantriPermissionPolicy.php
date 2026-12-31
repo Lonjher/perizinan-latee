@@ -10,18 +10,22 @@ class SantriPermissionPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->can('permissions.view');
+        return $user->hasRole('admin') || $user->can('permissions.view');
     }
 
     public function view(User $user, SantriPermission $permission): bool
     {
-        return $user->can('permissions.view');
+        return $user->hasRole('admin') || $user->can('permissions.view');
     }
 
     public function create(User $user, ?bool $isSick = null): bool
     {
-        if (! $user->can('permissions.create')) {
+        if (! $user->hasRole('admin') && ! $user->can('permissions.create')) {
             return false;
+        }
+
+        if ($user->hasRole('admin')) {
+            return true;
         }
 
         if ($user->hasRole('dok')) {
@@ -37,11 +41,15 @@ class SantriPermissionPolicy
 
     public function update(User $user, SantriPermission $permission): bool
     {
-        if (! $user->can('permissions.update')) {
+        if ($permission->isFinished() || $permission->regulation_status->isTerminal()) {
             return false;
         }
 
-        if ($permission->isFinished()) {
+        if ($user->hasRole('admin')) {
+            return true;
+        }
+
+        if (! $user->can('permissions.update')) {
             return false;
         }
 
@@ -58,17 +66,32 @@ class SantriPermissionPolicy
 
     public function verify(User $user, SantriPermission $permission): bool
     {
-        return $user->can('permissions.verify') && $user->hasRole('kamtib');
+        if (
+            $permission->isFinished()
+            || ! $permission->regulation_status->equals(RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB())
+        ) {
+            return false;
+        }
+
+        return $user->hasRole('admin')
+            || ($user->can('permissions.verify') && $user->hasRole('kamtib'));
     }
 
     public function finish(User $user, SantriPermission $permission): bool
     {
         if (
             $permission->isFinished()
-            || ! $permission->regulation_status->equals(RegulationStatus::AKTIF())
-            || ! $user->can('permissions.finish')
+            || ! $permission->regulation_status->equals(
+                RegulationStatus::AKTIF(),
+                RegulationStatus::KADALUARSA()
+            )
+            || (! $user->hasRole('admin') && ! $user->can('permissions.finish'))
         ) {
             return false;
+        }
+
+        if ($user->hasRole('admin')) {
+            return true;
         }
 
         $isSickNonHome = (bool) $permission->is_sick && ! (bool) $permission->is_home;
@@ -82,7 +105,15 @@ class SantriPermissionPolicy
 
     public function delete(User $user, SantriPermission $permission): bool
     {
-        if (! $user->can('permissions.delete') || $permission->isFinished()) {
+        if ($permission->isFinished() || $permission->regulation_status->isTerminal()) {
+            return false;
+        }
+
+        if ($user->hasRole('admin')) {
+            return true;
+        }
+
+        if (! $user->can('permissions.delete')) {
             return false;
         }
 

@@ -50,16 +50,13 @@ new class extends Component {
             ->find($this->letterId);
     }
 
-    public function toggleStatus(): void
+    public function revokeLetter(PermissionLetterService $service): void
     {
         $letter = PermissionLetter::query()->findOrFail($this->letterId);
-        $newStatus = ! $letter->status;
-        $letter->update(['status' => $newStatus]);
+        $this->authorize('revoke', $letter);
+        $service->revokeLetter($letter);
 
-        Flux::toast(
-            text: $newStatus ? 'Surat izin diaktifkan kembali.' : 'Surat izin dicabut.',
-            variant: $newStatus ? 'success' : 'warning'
-        );
+        Flux::toast(text: 'Surat izin dicabut.', variant: 'warning');
 
         unset($this->letter);
         $this->dispatch('letter-saved');
@@ -68,6 +65,7 @@ new class extends Component {
     public function markPrinted(PermissionLetterService $service): void
     {
         $letter = PermissionLetter::query()->findOrFail($this->letterId);
+        $this->authorize('print', $letter);
         $service->recordPrint($letter);
 
         Flux::toast(text: 'Riwayat cetak surat izin berhasil dicatat.', variant: 'success');
@@ -202,16 +200,22 @@ new class extends Component {
                     </button>
 
                     @if ($l)
-                        <button type="button" wire:click="toggleStatus" wire:loading.attr="disabled"
-                            class="px-4 py-1.5 text-[11px] font-medium rounded-full text-white transition {{ $l->status ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700' }}">
-                            {{ $l->status ? 'Cabut Surat' : 'Aktifkan Surat' }}
-                        </button>
+                        @can('revoke', $l)
+                            @if ($l->status)
+                                <button type="button" wire:click="revokeLetter" wire:loading.attr="disabled"
+                                    class="px-4 py-1.5 text-[11px] font-medium rounded-full text-white bg-rose-600 hover:bg-rose-700 transition">
+                                    Cabut Surat
+                                </button>
+                            @endif
+                        @endcan
 
-                        <button type="button" wire:click="markPrinted" wire:loading.attr="disabled"
-                            class="inline-flex items-center gap-1.5 px-4 py-1.5 text-[11px] font-medium rounded-full text-white bg-sky-600 hover:bg-sky-700 transition">
-                            <flux:icon.printer class="size-3.5" />
-                            Catat Cetak
-                        </button>
+                        @can('print', $l)
+                            <button type="button" wire:click="markPrinted" wire:loading.attr="disabled"
+                                class="inline-flex items-center gap-1.5 px-4 py-1.5 text-[11px] font-medium rounded-full text-white bg-sky-600 hover:bg-sky-700 transition">
+                                <flux:icon.printer class="size-3.5" />
+                                Catat Cetak
+                            </button>
+                        @endcan
                     @endif
                 </div>
             </div>

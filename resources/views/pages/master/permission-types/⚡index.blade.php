@@ -29,6 +29,8 @@ new #[Title('Jenis Izin')]
 
     public function delete(int $id): void
     {
+        abort_unless(auth()->user()?->hasRole('admin'), 403);
+
         $type = SantriPermissionType::query()->findOrFail($id);
         $type->delete();
 
@@ -48,7 +50,7 @@ new #[Title('Jenis Izin')]
     {
         return SantriPermissionType::query()
             ->when($this->search !== '', function ($query): void {
-                $query->where('name', 'like', '\%' . $this->search . '%');
+                $query->where('name', 'like', '%' . $this->search . '%');
             })
             ->orderBy('name')
             ->paginate(10);

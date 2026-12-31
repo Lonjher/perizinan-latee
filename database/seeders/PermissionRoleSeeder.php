@@ -43,6 +43,7 @@ class PermissionRoleSeeder extends Seeder
             'permission-letters.update',
             'permission-letters.print',
             'permission-letters.delete',
+            'permission-letters.revoke',
         ];
 
         foreach ($permissions as $name) {
@@ -74,6 +75,7 @@ class PermissionRoleSeeder extends Seeder
             'permissions.verify',
             'permissions.finish',
             'permissions.delete',
+            'violations.verify',
             'permission-extensions.view',
             'permission-extensions.create',
             'permission-extensions.update',
@@ -88,6 +90,7 @@ class PermissionRoleSeeder extends Seeder
             'permission-letters.view',
             'permission-letters.create',
             'permission-letters.print',
+            'permission-letters.revoke',
             'violations.view',
         ]);
 

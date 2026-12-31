@@ -88,7 +88,7 @@ class PermissionLetterServiceTest extends TestCase
     public function test_service_bulk_exports_only_valid_selected_letters(): void
     {
         $activePermission = SantriPermission::factory()->create([
-            'regulation_status' => \App\Enums\RegulationStatus::AKTIF(),
+            'regulation_status' => RegulationStatus::AKTIF(),
             'permission_status' => false,
             'actual_finished_date' => null,
             'effective_end_date' => now()->addDays(2)->toDateString(),
@@ -96,7 +96,7 @@ class PermissionLetterServiceTest extends TestCase
         ]);
 
         $finishedPermission = SantriPermission::factory()->create([
-            'regulation_status' => \App\Enums\RegulationStatus::SELESAI(),
+            'regulation_status' => RegulationStatus::SELESAI(),
             'permission_status' => true,
             'actual_finished_date' => now()->toDateString(),
         ]);

@@ -11,6 +11,8 @@ use Livewire\WithFileUploads;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx as XlsxWriter;
 
 new class extends Component {
+    use \App\Livewire\Concerns\AuthorizesAdmin;
+
     use WithFileUploads;
 
     public $file;
@@ -36,6 +38,8 @@ new class extends Component {
     #[On('open-import-santri')]
     public function open(): void
     {
+        $this->authorizeAdmin();
+
         $this->cleanupTempFile();
         $this->reset(['file', 'previewRows', 'totalRows', 'validCount', 'errorCount', 'result', 'imported', 'originalFileName']);
         $this->resetErrorBag();
@@ -71,6 +75,8 @@ new class extends Component {
 
     public function updatedFile(): void
     {
+        $this->authorizeAdmin();
+
         $this->cleanupTempFile();
 
         $this->validate([
@@ -108,6 +114,8 @@ new class extends Component {
 
     public function import(): void
     {
+        $this->authorizeAdmin();
+
         try {
             if (! $this->tempFilePath || ! Storage::disk('local')->exists($this->tempFilePath)) {
                 Flux::toast('File pratinjau sudah kedaluwarsa. Silakan unggah ulang file Excel.', variant: 'warning');

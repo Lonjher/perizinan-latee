@@ -28,6 +28,8 @@ new #[Title('Anamnesa')] class extends Component {
 
     public function delete(int $id): void
     {
+        abort_unless(auth()->user()?->hasRole('admin'), 403);
+
         $anamnesia = Anamnesia::query()->findOrFail($id);
         $anamnesia->delete();
 

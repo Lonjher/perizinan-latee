@@ -64,7 +64,7 @@ class EvaluateSantriPermissionsDueCommand extends Command
                 $dryRun
             );
         } catch (Throwable $exception) {
-            $this->components->error('Evaluasi jatuh tempo gagal: ' . $exception->getMessage());
+            $this->components->error('Evaluasi jatuh tempo gagal: '.$exception->getMessage());
 
             return self::FAILURE;
         }
@@ -107,7 +107,6 @@ class EvaluateSantriPermissionsDueCommand extends Command
     {
         return [
             (string) RegulationStatus::DITOLAK()->value,
-            (string) RegulationStatus::KADALUARSA()->value,
             (string) RegulationStatus::SELESAI()->value,
         ];
     }
@@ -139,13 +138,10 @@ class EvaluateSantriPermissionsDueCommand extends Command
         int &$violationsUpserted
     ): int {
         $updatedCount = 0;
-        $terminalStatuses = $this->terminalStatuses();
-
         SantriPermission::query()
             ->where('permission_status', false)
             ->whereNull('actual_finished_date')
-            ->whereNotIn('regulation_status', $terminalStatuses)
-            ->where('regulation_status', '!=', RegulationStatus::MENUNGGU_VERIFIKASI_KAMTIB()->value)
+            ->where('regulation_status', RegulationStatus::AKTIF()->value)
             ->whereDoesntHave('extensions')
             ->where(function ($query) use ($cutoffDateString): void {
                 $query->where(function ($sub) use ($cutoffDateString): void {
@@ -174,7 +170,10 @@ class EvaluateSantriPermissionsDueCommand extends Command
                         : ViolationType::LAMBAT_VERIFIKASI();
 
                     if ($dryRun) {
-                        if (! $permission->is_due) {
+                        if (
+                            ! $permission->is_due
+                            || ! $permission->regulation_status->equals(RegulationStatus::KADALUARSA())
+                        ) {
                             $updatedCount++;
                         }
                         $violationsUpserted++;
@@ -183,9 +182,13 @@ class EvaluateSantriPermissionsDueCommand extends Command
                     }
 
                     DB::transaction(function () use ($permission, $violationType, $dayCount, &$updatedCount, &$violationsUpserted): void {
-                        if (! $permission->is_due) {
+                        if (
+                            ! $permission->is_due
+                            || ! $permission->regulation_status->equals(RegulationStatus::KADALUARSA())
+                        ) {
                             $permission->update([
                                 'is_due' => true,
+                                'regulation_status' => RegulationStatus::KADALUARSA(),
                             ]);
                             $updatedCount++;
                         }
@@ -213,15 +216,16 @@ class EvaluateSantriPermissionsDueCommand extends Command
         int &$violationsUpserted
     ): int {
         $updatedCount = 0;
-        $terminalStatuses = $this->terminalStatuses();
-
         PermissionExtension::query()
             ->with('permission')
             ->whereDate('last_new_permission_date', '<', $cutoffDateString)
-            ->whereHas('permission', function ($query) use ($terminalStatuses): void {
+            ->whereHas('permission', function ($query): void {
                 $query->where('permission_status', false)
                     ->whereNull('actual_finished_date')
-                    ->whereNotIn('regulation_status', $terminalStatuses);
+                    ->whereIn('regulation_status', [
+                        RegulationStatus::AKTIF()->value,
+                        RegulationStatus::KADALUARSA()->value,
+                    ]);
             })
             ->whereRaw('permission_extensions.renewal_cycle = (
                 SELECT MAX(pe2.renewal_cycle)
@@ -242,7 +246,11 @@ class EvaluateSantriPermissionsDueCommand extends Command
                     $dayCount = max(1, (int) $deadline->diffInDays($referenceDate, false));
 
                     if ($dryRun) {
-                        if (! $extension->is_due || ! $permission->is_due) {
+                        if (
+                            ! $extension->is_due
+                            || ! $permission->is_due
+                            || ! $permission->regulation_status->equals(RegulationStatus::KADALUARSA())
+                        ) {
                             $updatedCount++;
                         }
                         $violationsUpserted++;
@@ -258,8 +266,14 @@ class EvaluateSantriPermissionsDueCommand extends Command
                             $changed = true;
                         }
 
-                        if (! $permission->is_due) {
-                            $permission->update(['is_due' => true]);
+                        if (
+                            ! $permission->is_due
+                            || ! $permission->regulation_status->equals(RegulationStatus::KADALUARSA())
+                        ) {
+                            $permission->update([
+                                'is_due' => true,
+                                'regulation_status' => RegulationStatus::KADALUARSA(),
+                            ]);
                             $changed = true;
                         }
 
