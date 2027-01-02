@@ -8,6 +8,7 @@ use App\Models\FormalInstitution;
 use App\Models\PermissionLetter;
 use App\Models\SantriPermission;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -156,11 +157,8 @@ class PermissionLetterService
 
     /**
      * Menerbitkan surat izin harian untuk seluruh perizinan yang masih aktif.
-     * - Jika sudah ada surat aktif untuk tanggal & sekolah yang sama: dilewati
-     *   (sambil menonaktifkan surat aktif lain dari tanggal sebelumnya jika ada).
-     * - Jika belum ada surat aktif untuk tanggal tersebut (misal kemarin 1 Des ada,
-     *   hari ini 2 Des belum): seluruh surat aktif sebelumnya dinonaktifkan lalu
-     *   diterbitkan surat baru untuk tanggal target.
+     * - Satu surat aktif dipakai selama perizinan berada dalam periode efektifnya.
+     * - Surat baru dibuat hanya jika belum ada surat aktif untuk sekolah santri saat ini.
      *
      * @return array{created: int, skipped: int, deactivated: int, missing_institution: int}
      */
@@ -231,14 +229,13 @@ class PermissionLetterService
                     ->lockForUpdate()
                     ->get();
 
-                $sameDayLetter = $activeLetters->first(function (PermissionLetter $letter) use ($targetDate, $institution): bool {
-                    return $letter->effective_date?->toDateString() === $targetDate
-                        && (int) $letter->formal_institution_id === (int) $institution->getKey();
-                });
+                $activeLetterForInstitution = $activeLetters->first(
+                    fn (PermissionLetter $letter): bool => (int) $letter->formal_institution_id === (int) $institution->getKey()
+                );
 
-                if ($sameDayLetter instanceof PermissionLetter) {
+                if ($activeLetterForInstitution instanceof PermissionLetter) {
                     $staleIds = $activeLetters
-                        ->where('id', '!=', $sameDayLetter->getKey())
+                        ->where('id', '!=', $activeLetterForInstitution->getKey())
                         ->pluck('id');
 
                     if ($staleIds->isNotEmpty()) {
@@ -252,15 +249,14 @@ class PermissionLetterService
                     return;
                 }
 
-                $revokedForTargetDate = PermissionLetter::query()
+                $previouslyRevokedForInstitution = PermissionLetter::query()
                     ->where('santri_permission_id', $lockedPermission->getKey())
                     ->where('status', false)
-                    ->whereDate('effective_date', $targetDate)
                     ->where('formal_institution_id', $institution->getKey())
                     ->lockForUpdate()
                     ->exists();
 
-                if ($revokedForTargetDate) {
+                if ($previouslyRevokedForInstitution) {
                     $skipped++;
 
                     return;
@@ -474,9 +470,35 @@ class PermissionLetterService
         return $token;
     }
 
-    public function getLettersForExport(int $institutionId, string $effectiveDate): Collection
+    public function queryActiveLettersForDate(string $effectiveDate): Builder
     {
         return PermissionLetter::query()
+            ->where('status', true)
+            ->whereHas('permission', function ($query) use ($effectiveDate): void {
+                $query->where('permission_status', false)
+                    ->whereNull('actual_finished_date')
+                    ->where('is_due', false)
+                    ->where('regulation_status', RegulationStatus::AKTIF()->value)
+                    ->whereDate('start_date', '<=', $effectiveDate)
+                    ->where(function ($sub) use ($effectiveDate): void {
+                        $sub->where(function ($range) use ($effectiveDate): void {
+                            $range->whereNotNull('effective_end_date')
+                                ->whereDate('effective_end_date', '>=', $effectiveDate);
+                        })->orWhere(function ($range) use ($effectiveDate): void {
+                            $range->whereNull('effective_end_date')
+                                ->whereNotNull('last_date')
+                                ->whereDate('last_date', '>=', $effectiveDate);
+                        })->orWhere(function ($range): void {
+                            $range->whereNull('effective_end_date')
+                                ->whereNull('last_date');
+                        });
+                    });
+            });
+    }
+
+    public function getLettersForExport(int $institutionId, string $effectiveDate): Collection
+    {
+        return $this->queryActiveLettersForDate($effectiveDate)
             ->with([
                 'formalInstitution:id,name',
                 'permission.santri:id,name,nis,area_id,room_number,formal_institution_class_id',
@@ -488,10 +510,7 @@ class PermissionLetterService
                 'permission.extensions' => fn ($q) => $q->orderByDesc('renewal_cycle'),
             ])
             ->where('formal_institution_id', $institutionId)
-            ->whereDate('effective_date', $effectiveDate)
-            ->where('status', true)
             ->get()
-            ->filter(fn (PermissionLetter $letter) => $letter->isCurrentlyValid())
             ->sortBy(fn (PermissionLetter $letter) => $letter->permission?->santri?->name ?? '')
             ->values();
     }

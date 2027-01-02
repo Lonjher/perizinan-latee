@@ -147,6 +147,18 @@ new class extends Component {
                             ->where('santri_permission_id', $permission->getKey())
                             ->where('status', true)
                             ->update(['status' => false]);
+                    } else {
+                        $letter = PermissionLetter::query()
+                            ->where('santri_permission_id', $permission->getKey())
+                            ->where('status', true)
+                            ->latest('effective_date')
+                            ->latest('id')
+                            ->lockForUpdate()
+                            ->first();
+
+                        $letter?->update([
+                            'effective_date' => $lockedExtension->created_at?->toDateString() ?? now()->toDateString(),
+                        ]);
                     }
                 }
 

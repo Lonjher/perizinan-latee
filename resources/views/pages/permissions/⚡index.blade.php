@@ -131,6 +131,32 @@ new #[Title('Perizinan Santri')]
             ->when($this->statusFilter !== '', function ($query): void {
                 $query->where('regulation_status', $this->statusFilter);
             })
+            ->withMax('extensions', 'last_new_permission_date')
+            ->when(
+                auth()->user()?->hasAnyRole(['admin', 'dok', 'kamtib']),
+                fn ($query) => $query->orderByRaw(
+                    "CASE
+                        WHEN santri_permissions.permission_status = 0
+                            AND santri_permissions.actual_finished_date IS NULL
+                            AND santri_permissions.regulation_status NOT IN ('selesai', 'ditolak')
+                            AND date((SELECT MAX(pe.last_new_permission_date)
+                                FROM permission_extensions pe
+                                WHERE pe.santri_permission_id = santri_permissions.id
+                                    AND pe.deleted_at IS NULL)) <= date(?) THEN 0
+                        WHEN santri_permissions.permission_status = 0
+                            AND santri_permissions.actual_finished_date IS NULL
+                            AND santri_permissions.regulation_status NOT IN ('selesai', 'ditolak')
+                            AND COALESCE(santri_permissions.effective_end_date, santri_permissions.last_date) < ?
+                            AND NOT EXISTS (
+                                SELECT 1 FROM permission_extensions pe
+                                WHERE pe.santri_permission_id = santri_permissions.id
+                                    AND pe.deleted_at IS NULL
+                            ) THEN 1
+                        ELSE 2
+                    END",
+                    [now()->toDateString(), now()->toDateString()]
+                )
+            )
             ->when($this->sort === 'oldest', fn ($query) => $query->oldest(), fn ($query) => $query->latest())
             ->paginate(10);
     }
@@ -287,6 +313,18 @@ new #[Title('Perizinan Santri')]
                             $isHome = (bool) $permission->is_home;
 
                             $effectiveEndDate = $permission->effective_end_date ?? $permission->last_date;
+                            $latestExtensionDate = $permission->extensions_max_last_new_permission_date;
+                            $canSeeDateAlerts = auth()->user()?->hasAnyRole(['admin', 'dok', 'kamtib']) ?? false;
+                            $extensionDateReached = $canSeeDateAlerts
+                                && $latestExtensionDate !== null
+                                && substr((string) $latestExtensionDate, 0, 10) <= now()->toDateString()
+                                && ! $permission->isFinished();
+                            $expiredWithoutExtension = $canSeeDateAlerts
+                                && $latestExtensionDate === null
+                                && $effectiveEndDate !== null
+                                && $effectiveEndDate->toDateString() < now()->toDateString()
+                                && ! $permission->isFinished()
+                                && ! $permission->regulation_status->equals(RegulationStatus::DITOLAK());
                             $hasExtension = $permission->effective_end_date !== null
                                 && $permission->last_date !== null
                                 && $permission->effective_end_date->gt($permission->last_date);
@@ -309,7 +347,7 @@ new #[Title('Perizinan Santri')]
                         <tr wire:key="permission-{{ $permission->id }}"
                             x-data
                             x-on:click="$dispatch('open-detail-permission', { id: {{ $permission->id }} })"
-                            class="group cursor-pointer hover:bg-sky-50/50 dark:hover:bg-slate-800/50 transition-colors">
+                            class="group cursor-pointer transition-colors {{ $extensionDateReached ? 'bg-amber-50/70 dark:bg-amber-950/20' : ($expiredWithoutExtension ? 'bg-rose-50/70 dark:bg-rose-950/20' : '') }} hover:bg-sky-50/50 dark:hover:bg-slate-800/50">
 
                             <td class="px-4 py-3 text-center font-mono text-[11px] text-slate-400 dark:text-slate-500">
                                 {{ ($this->permissions->firstItem() ?? 1) + $loop->index }}
@@ -381,6 +419,15 @@ new #[Title('Perizinan Santri')]
                                         <span class="text-slate-400 line-through">
                                             {{ $permission->last_date->format('d/m/Y') }}
                                         </span>
+                                    </div>
+                                @endif
+                                @if ($extensionDateReached)
+                                    <div class="mt-1">
+                                        <flux:badge size="sm" color="amber">Tanggal perpanjangan tercapai</flux:badge>
+                                    </div>
+                                @elseif ($expiredWithoutExtension)
+                                    <div class="mt-1">
+                                        <flux:badge size="sm" color="rose">Melewati tanggal efektif, belum diperpanjang</flux:badge>
                                     </div>
                                 @endif
 

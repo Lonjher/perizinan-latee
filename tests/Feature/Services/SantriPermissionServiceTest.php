@@ -133,7 +133,7 @@ class SantriPermissionServiceTest extends TestCase
         ]);
     }
 
-    public function test_on_time_extension_preserves_the_active_letter(): void
+    public function test_on_time_extension_updates_the_active_letter_effective_date(): void
     {
         CarbonImmutable::setTestNow('2026-12-16');
 
@@ -158,7 +158,7 @@ class SantriPermissionServiceTest extends TestCase
         ]);
 
         $this->assertTrue((bool) $letter->fresh()?->status);
-        $this->assertSame('2026-12-10', $letter->fresh()?->effective_date?->toDateString());
+        $this->assertSame('2026-12-16', $letter->fresh()?->effective_date?->toDateString());
     }
 
     public function test_late_extension_converts_lambat_kembali_to_lambat_perpanjang_and_reactivates_letter(): void

@@ -249,7 +249,11 @@ class SantriPermissionService
                             ->update(['status' => false]);
                     }
 
-                    if (! $latestLetter->status) {
+                    if ($latestLetter->status) {
+                        $latestLetter->update([
+                            'effective_date' => $submittedDate->toDateString(),
+                        ]);
+                    } else {
                         $santri = $lockedPermission->santri()->with('formalInstitutionClass')->first();
                         $institutionId = $santri?->formalInstitutionClass?->formal_institution_id;
 

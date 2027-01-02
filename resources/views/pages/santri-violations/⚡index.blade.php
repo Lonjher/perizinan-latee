@@ -1,225 +1,282 @@
 <?php
 
 use App\Enums\ViolationType;
+use App\Exports\SantriViolationsExport;
 use App\Models\Area;
+use App\Models\SantriPermission;
 use App\Models\SantriViolation;
 use Flux\Flux;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithPagination;
+use Maatwebsite\Excel\Facades\Excel;
 
 new #[Title('Pelanggaran Santri')]
-    class extends Component {
-    use WithPagination;
-
-    public string $search = '';
-
-    public string $typeFilter = ''; // '' | 'lambat_kembali' | 'lambat_perpanjang' | 'lambat_verifikasi'
-
-    public string $statusFilter = ''; // '' | 'pending' | 'verified' | 'exempted'
-
-    public string $areaFilter = '';
-
-    // Properti modal Verifikasi
-    public bool $showVerifyModal = false;
-
-    public ?int $selectedViolationId = null;
-
-    public string $verifyDecision = 'done'; // 'done' | 'exemption'
-
-    public string $exemptionExcuse = '';
-
-    // Properti modal Detail
-    public bool $showDetailModal = false;
-
-    public function updatedSearch(): void
+    class extends Component
     {
-        $this->resetPage();
-    }
+        use WithPagination;
 
-    public function updatedTypeFilter(): void
-    {
-        $this->resetPage();
-    }
+        public string $search = '';
 
-    public function updatedStatusFilter(): void
-    {
-        $this->resetPage();
-    }
+        public string $typeFilter = ''; // '' | 'lambat_kembali' | 'lambat_perpanjang' | 'lambat_verifikasi'
 
-    public function updatedAreaFilter(): void
-    {
-        $this->resetPage();
-    }
+        public string $statusFilter = ''; // '' | 'pending' | 'verified' | 'exempted'
 
-    public function resetFilters(): void
-    {
-        $this->reset(['search', 'typeFilter', 'statusFilter', 'areaFilter']);
-        $this->resetPage();
-    }
+        public string $areaFilter = '';
 
-    public function openVerifyModal(int $id): void
-    {
-        $this->resetValidation(['verifyDecision', 'exemptionExcuse']);
-        $violation = SantriViolation::query()->findOrFail($id);
-        $this->authorize('verify', $violation);
+        // Properti modal Verifikasi
+        public bool $showVerifyModal = false;
 
-        $this->selectedViolationId = $violation->id;
-        $this->verifyDecision = $violation->is_exemption ? 'exemption' : 'done';
-        $this->exemptionExcuse = $violation->exemption_excuse ?? '';
-        $this->showVerifyModal = true;
-        unset($this->selectedViolation);
-    }
+        public ?int $selectedViolationId = null;
 
-    public function openDetailModal(int $id): void
-    {
-        $this->selectedViolationId = $id;
-        $this->showDetailModal = true;
-        unset($this->selectedViolation);
-    }
+        public string $verifyDecision = 'done'; // 'done' | 'exemption'
 
-    public function submitVerification(): void
-    {
-        if (! $this->selectedViolationId) {
-            abort(404);
+        public string $exemptionExcuse = '';
+
+        // Properti modal Detail
+        public bool $showDetailModal = false;
+
+        public function updatedSearch(): void
+        {
+            $this->resetPage();
         }
 
-        $violation = SantriViolation::query()->findOrFail($this->selectedViolationId);
-        $this->authorize('verify', $violation);
-
-        $rules = [
-            'verifyDecision' => ['required', 'in:done,exemption'],
-        ];
-
-        $messages = [
-            'exemptionExcuse.required' => 'Alasan dispensasi wajib diisi.',
-            'exemptionExcuse.min' => 'Alasan dispensasi minimal 5 karakter.',
-        ];
-
-        if ($this->verifyDecision === 'exemption') {
-            $rules['exemptionExcuse'] = ['required', 'string', 'min:5', 'max:255'];
+        public function updatedTypeFilter(): void
+        {
+            $this->resetPage();
         }
 
-        $this->validate($rules, $messages);
-
-        $isExemption = $this->verifyDecision === 'exemption';
-
-        DB::transaction(function () use ($violation, $isExemption): void {
-            $lockedViolation = SantriViolation::query()
-                ->whereKey($violation->getKey())
-                ->lockForUpdate()
-                ->firstOrFail();
-            $this->authorize('verify', $lockedViolation);
-
-            $lockedViolation->update([
-                'is_verified' => true,
-                'is_exemption' => $isExemption,
-                'exemption_excuse' => $isExemption ? trim($this->exemptionExcuse) : null,
-                'verified_at' => now(),
-            ]);
-        });
-
-        $this->showVerifyModal = false;
-        $this->reset(['selectedViolationId', 'exemptionExcuse']);
-        $this->verifyDecision = 'done';
-
-        Flux::toast(
-            text: $isExemption
-                ? 'Pelanggaran diverifikasi dengan dispensasi.'
-                : 'Pelanggaran berhasil ditandai selesai.',
-            variant: 'success'
-        );
-
-        unset($this->violations);
-        unset($this->stats);
-        unset($this->selectedViolation);
-    }
-
-    #[Computed]
-    public function selectedViolation(): ?SantriViolation
-    {
-        if (! $this->selectedViolationId) {
-            return null;
+        public function updatedStatusFilter(): void
+        {
+            $this->resetPage();
         }
 
-        return SantriViolation::query()
-            ->with([
-                'santri:id,name,nis,area_id,room_number,formal_institution_class_id',
-                'santri.area:id,name',
-                'santri.formalInstitutionClass:id,name',
-                'permission:id,is_sick,is_home,start_date,last_date,effective_end_date,actual_finished_date,note_necessity',
-                'extension:id,renewal_cycle,last_previous_permission_date,last_new_permission_date,reason',
-            ])
-            ->find($this->selectedViolationId);
-    }
+        public function updatedAreaFilter(): void
+        {
+            $this->resetPage();
+        }
 
-    #[Computed]
-    public function areas(): Collection
-    {
-        return Area::query()->orderBy('name')->get(['id', 'name']);
-    }
+        public function resetFilters(): void
+        {
+            $this->reset(['search', 'typeFilter', 'statusFilter', 'areaFilter']);
+            $this->resetPage();
+        }
 
-    #[Computed]
-    public function violationTypes(): array
-    {
-        return [
-            ViolationType::LAMBAT_KEMBALI()->value => ViolationType::LAMBAT_KEMBALI()->label,
-            ViolationType::LAMBAT_PERPANJANG()->value => ViolationType::LAMBAT_PERPANJANG()->label,
-            ViolationType::LAMBAT_VERIFIKASI()->value => ViolationType::LAMBAT_VERIFIKASI()->label,
-        ];
-    }
+        public function openVerifyModal(int $id): void
+        {
+            $this->resetValidation(['verifyDecision', 'exemptionExcuse']);
+            $violation = SantriViolation::query()->findOrFail($id);
+            $this->authorize('verify', $violation);
 
-    #[Computed]
-    public function stats(): array
-    {
-        $base = SantriViolation::query();
+            $this->selectedViolationId = $violation->id;
+            $this->verifyDecision = $violation->is_exemption
+                || $violation->permission?->actual_finished_date === null
+                    ? 'exemption'
+                    : 'done';
+            $this->exemptionExcuse = $violation->exemption_excuse ?? '';
+            $this->showVerifyModal = true;
+            unset($this->selectedViolation);
+        }
 
-        return [
-            'total' => (clone $base)->count(),
-            'pending' => (clone $base)->where('is_verified', false)->count(),
-            'done' => (clone $base)->where('is_verified', true)->where(function ($q): void {
-                $q->where('is_exemption', false)->orWhereNull('is_exemption');
-            })->count(),
-            'exempted' => (clone $base)->where('is_verified', true)->where('is_exemption', true)->count(),
-        ];
-    }
+        public function rollbackVerification(int $id): void
+        {
+            $violation = SantriViolation::query()->findOrFail($id);
+            $this->authorize('rollback', $violation);
 
-    #[Computed]
-    public function violations(): LengthAwarePaginator
-    {
-        return SantriViolation::query()
-            ->with([
-                'santri:id,name,nis,area_id,room_number,formal_institution_class_id',
-                'santri.area:id,name',
-                'santri.formalInstitutionClass:id,name',
-                'permission:id,is_sick,is_home,start_date,last_date,effective_end_date,actual_finished_date',
-                'extension:id,renewal_cycle,last_new_permission_date',
-            ])
-            ->when($this->search !== '', function ($query): void {
-                $keyword = '%' . trim($this->search) . '%';
-                $query->whereHas('santri', function ($q) use ($keyword): void {
-                    $q->where('name', 'like', $keyword)
-                        ->orWhere('nis', 'like', $keyword);
-                });
-            })
-            ->when($this->typeFilter !== '', fn ($q) => $q->where('violation_type', $this->typeFilter))
-            ->when($this->areaFilter !== '', function ($query): void {
-                $query->whereHas('santri', fn ($q) => $q->where('area_id', $this->areaFilter));
-            })
-            ->when($this->statusFilter === 'pending', fn ($q) => $q->where('is_verified', false))
-            ->when($this->statusFilter === 'verified', fn ($q) => $q->where('is_verified', true)->where(function ($sub): void {
-                $sub->where('is_exemption', false)->orWhereNull('is_exemption');
-            }))
-            ->when($this->statusFilter === 'exempted', fn ($q) => $q->where('is_verified', true)->where('is_exemption', true))
-            ->orderBy('is_verified')
-            ->latest()
-            ->paginate(10);
-    }
-};
+            DB::transaction(function () use ($violation): void {
+                $lockedViolation = SantriViolation::query()
+                    ->whereKey($violation->getKey())
+                    ->lockForUpdate()
+                    ->firstOrFail();
+                $this->authorize('rollback', $lockedViolation);
+
+                $lockedViolation->update([
+                    'is_verified' => false,
+                    'is_exemption' => null,
+                    'exemption_excuse' => null,
+                    'verified_at' => null,
+                ]);
+            });
+
+            Flux::toast(text: 'Verifikasi pelanggaran berhasil dibatalkan.', variant: 'success');
+            unset($this->violations, $this->stats, $this->selectedViolation);
+        }
+
+        public function openDetailModal(int $id): void
+        {
+            $this->selectedViolationId = $id;
+            $this->showDetailModal = true;
+            unset($this->selectedViolation);
+        }
+
+        public function submitVerification(): void
+        {
+            if (! $this->selectedViolationId) {
+                abort(404);
+            }
+
+            $violation = SantriViolation::query()->findOrFail($this->selectedViolationId);
+            $this->authorize('verify', $violation);
+
+            $rules = [
+                'verifyDecision' => ['required', 'in:done,exemption'],
+            ];
+
+            $messages = [
+                'exemptionExcuse.required' => 'Alasan dispensasi wajib diisi.',
+                'exemptionExcuse.min' => 'Alasan dispensasi minimal 5 karakter.',
+            ];
+
+            if ($this->verifyDecision === 'exemption') {
+                $rules['exemptionExcuse'] = ['required', 'string', 'min:5', 'max:255'];
+            }
+
+            $this->validate($rules, $messages);
+
+            $isExemption = $this->verifyDecision === 'exemption';
+
+            DB::transaction(function () use ($violation, $isExemption): void {
+                $permission = SantriPermission::query()
+                    ->whereKey($violation->santri_permission_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+                $lockedViolation = SantriViolation::query()
+                    ->whereKey($violation->getKey())
+                    ->lockForUpdate()
+                    ->firstOrFail();
+                $this->authorize('verify', $lockedViolation);
+
+                if (! $isExemption && $permission->actual_finished_date === null) {
+                    throw ValidationException::withMessages([
+                        'verifyDecision' => 'Pelanggaran hanya dapat ditandai selesai setelah santri kembali.',
+                    ]);
+                }
+
+                $lockedViolation->update([
+                    'is_verified' => true,
+                    'is_exemption' => $isExemption,
+                    'exemption_excuse' => $isExemption ? trim($this->exemptionExcuse) : null,
+                    'verified_at' => now(),
+                ]);
+            });
+
+            $this->showVerifyModal = false;
+            $this->reset(['selectedViolationId', 'exemptionExcuse']);
+            $this->verifyDecision = 'done';
+
+            Flux::toast(
+                text: $isExemption
+                    ? 'Pelanggaran diverifikasi dengan dispensasi.'
+                    : 'Pelanggaran berhasil ditandai selesai.',
+                variant: 'success'
+            );
+
+            unset($this->violations);
+            unset($this->stats);
+            unset($this->selectedViolation);
+        }
+
+        public function export()
+        {
+            $this->authorize('viewAny', SantriViolation::class);
+
+            return Excel::download(
+                new SantriViolationsExport(
+                    $this->search,
+                    $this->typeFilter,
+                    $this->statusFilter,
+                    $this->areaFilter,
+                ),
+                'pelanggaran-santri-'.now()->format('Ymd-His').'.xlsx',
+            );
+        }
+
+        #[Computed]
+        public function selectedViolation(): ?SantriViolation
+        {
+            if (! $this->selectedViolationId) {
+                return null;
+            }
+
+            return SantriViolation::query()
+                ->with([
+                    'santri:id,name,nis,area_id,room_number,formal_institution_class_id',
+                    'santri.area:id,name',
+                    'santri.formalInstitutionClass:id,name',
+                    'permission:id,is_sick,is_home,start_date,last_date,effective_end_date,actual_finished_date,note_necessity',
+                    'extension:id,renewal_cycle,last_previous_permission_date,last_new_permission_date,reason',
+                ])
+                ->find($this->selectedViolationId);
+        }
+
+        #[Computed]
+        public function areas(): Collection
+        {
+            return Area::query()->orderBy('name')->get(['id', 'name']);
+        }
+
+        #[Computed]
+        public function violationTypes(): array
+        {
+            return [
+                ViolationType::LAMBAT_KEMBALI()->value => ViolationType::LAMBAT_KEMBALI()->label,
+                ViolationType::LAMBAT_PERPANJANG()->value => ViolationType::LAMBAT_PERPANJANG()->label,
+                ViolationType::LAMBAT_VERIFIKASI()->value => ViolationType::LAMBAT_VERIFIKASI()->label,
+            ];
+        }
+
+        #[Computed]
+        public function stats(): array
+        {
+            $base = SantriViolation::query();
+
+            return [
+                'total' => (clone $base)->count(),
+                'pending' => (clone $base)->where('is_verified', false)->count(),
+                'done' => (clone $base)->where('is_verified', true)->where(function ($q): void {
+                    $q->where('is_exemption', false)->orWhereNull('is_exemption');
+                })->count(),
+                'exempted' => (clone $base)->where('is_verified', true)->where('is_exemption', true)->count(),
+            ];
+        }
+
+        #[Computed]
+        public function violations(): LengthAwarePaginator
+        {
+            return SantriViolation::query()
+                ->with([
+                    'santri:id,name,nis,area_id,room_number,formal_institution_class_id',
+                    'santri.area:id,name',
+                    'santri.formalInstitutionClass:id,name',
+                    'permission:id,is_sick,is_home,start_date,last_date,effective_end_date,actual_finished_date',
+                    'extension:id,renewal_cycle,last_new_permission_date',
+                ])
+                ->when($this->search !== '', function ($query): void {
+                    $keyword = '%'.trim($this->search).'%';
+                    $query->whereHas('santri', function ($q) use ($keyword): void {
+                        $q->where('name', 'like', $keyword)
+                            ->orWhere('nis', 'like', $keyword);
+                    });
+                })
+                ->when($this->typeFilter !== '', fn ($q) => $q->where('violation_type', $this->typeFilter))
+                ->when($this->areaFilter !== '', function ($query): void {
+                    $query->whereHas('santri', fn ($q) => $q->where('area_id', $this->areaFilter));
+                })
+                ->when($this->statusFilter === 'pending', fn ($q) => $q->where('is_verified', false))
+                ->when($this->statusFilter === 'verified', fn ($q) => $q->where('is_verified', true)->where(function ($sub): void {
+                    $sub->where('is_exemption', false)->orWhereNull('is_exemption');
+                }))
+                ->when($this->statusFilter === 'exempted', fn ($q) => $q->where('is_verified', true)->where('is_exemption', true))
+                ->orderBy('is_verified')
+                ->latest()
+                ->paginate(10);
+        }
+    };
 ?>
 
 <div class="space-y-5">
@@ -314,6 +371,11 @@ new #[Title('Pelanggaran Santri')]
                 Reset
             </flux:button>
         @endif
+
+        <flux:button variant="primary" size="sm" icon="arrow-down-tray" wire:click="export"
+            class="sm:ml-auto">
+            Export
+        </flux:button>
     </div>
 
     {{-- TABLE --}}
@@ -421,6 +483,13 @@ new #[Title('Pelanggaran Santri')]
                                         wire:click="openDetailModal({{ $violation->id }})">
                                         Detail
                                     </flux:button>
+                                    @can('rollback', $violation)
+                                        <flux:button size="xs" variant="ghost" icon="arrow-uturn-left"
+                                            wire:click="rollbackVerification({{ $violation->id }})"
+                                            wire:confirm="Batalkan verifikasi pelanggaran ini?">
+                                            Rollback
+                                        </flux:button>
+                                    @endcan
                                 @endif
                             </td>
                         </tr>
@@ -468,7 +537,8 @@ new #[Title('Pelanggaran Santri')]
                     <label class="block text-xs font-medium text-slate-700 dark:text-zinc-300">Keputusan Verifikasi</label>
                     <div class="grid grid-cols-2 gap-2">
                         <label class="flex cursor-pointer items-center gap-2 rounded-xl border p-2.5 transition {{ $verifyDecision === 'done' ? 'border-emerald-400 bg-emerald-50/70 dark:border-emerald-700 dark:bg-emerald-950/30' : 'border-slate-200 dark:border-zinc-700' }}">
-                            <input type="radio" wire:model.live="verifyDecision" value="done" class="sr-only" />
+                            <input type="radio" wire:model.live="verifyDecision" value="done" class="sr-only"
+                                @disabled($v?->permission?->actual_finished_date === null) />
                             <flux:icon.check-circle class="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                             <div>
                                 <div class="font-semibold text-slate-900 dark:text-white">Selesai</div>
@@ -485,6 +555,11 @@ new #[Title('Pelanggaran Santri')]
                             </div>
                         </label>
                     </div>
+                    @if ($v?->permission?->actual_finished_date === null)
+                        <p class="text-[10px] text-amber-700 dark:text-amber-300">
+                            Selesai hanya dapat dipilih setelah santri kembali. Dispensasi tetap dapat diverifikasi.
+                        </p>
+                    @endif
                 </div>
 
                 @if ($verifyDecision === 'exemption')
@@ -593,6 +668,16 @@ new #[Title('Pelanggaran Santri')]
         @endif
 
         <div class="flex items-center justify-end gap-2 px-4 sm:px-5 py-2.5 border-t border-slate-200 dark:border-zinc-700 bg-slate-50/50 dark:bg-zinc-900/50">
+            @if ($d && $d->is_verified)
+                @can('rollback', $d)
+                    <button type="button" wire:click="rollbackVerification({{ $d->id }})"
+                        wire:confirm="Batalkan verifikasi pelanggaran ini?"
+                        class="inline-flex items-center gap-1.5 px-4 py-1.5 text-[11px] font-medium rounded-full text-amber-800 bg-amber-100 hover:bg-amber-200 dark:text-amber-200 dark:bg-amber-950/50 dark:hover:bg-amber-900/50 transition">
+                        <flux:icon.arrow-uturn-left class="size-3.5" />
+                        Rollback
+                    </button>
+                @endcan
+            @endif
             @if ($d && ! $d->is_verified)
                 @can('verify', $d)
                     <button type="button"

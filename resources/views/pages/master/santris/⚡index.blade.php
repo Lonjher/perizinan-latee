@@ -1,6 +1,6 @@
 <?php
 
-use App\Models\Area;
+    use App\Models\Area;
 use App\Models\Santri;
 use Flux\Flux;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -42,7 +42,6 @@ new #[Title('Santri')] class extends Component {
     {
         unset($this->santris);
         unset($this->totalSantris);
-        unset($this->activeImport);
     }
 
     public function delete(int $id): void
@@ -170,19 +169,18 @@ new #[Title('Santri')] class extends Component {
         </div>
 
         @role('admin')
-            <div class="flex items-center gap-2 shrink-0">
-                <flux:button variant="outline" size="sm" icon="arrow-up-tray" x-data
-                    class="w-full sm:w-auto"
-                    x-on:click="$dispatch('open-import-santri')">
-                    Import
-                </flux:button>
+        <div class="flex items-center gap-2 shrink-0">
+            <flux:button variant="outline" size="sm" icon="arrow-up-tray" x-data class="w-full sm:w-auto"
+                x-on:click="$dispatch('open-import-santri')">
+                Import
+            </flux:button>
 
-                <flux:button variant="primary" size="sm" icon="plus" x-data
-                    class="w-full sm:w-auto !bg-sky-600 hover:!bg-sky-700 dark:!bg-sky-500 dark:hover:!bg-sky-400 shadow-sm shadow-sky-500/20"
-                    x-on:click="$dispatch('open-create-santri')">
-                    Tambah Santri
-                </flux:button>
-            </div>
+            <flux:button variant="primary" size="sm" icon="plus" x-data
+                class="w-full sm:w-auto !bg-sky-600 hover:!bg-sky-700 dark:!bg-sky-500 dark:hover:!bg-sky-400 shadow-sm shadow-sky-500/20"
+                x-on:click="$dispatch('open-create-santri')">
+                Tambah Santri
+            </flux:button>
+        </div>
         @endrole
     </div>
 
@@ -194,6 +192,7 @@ new #[Title('Santri')] class extends Component {
                 <thead
                     class="border-b border-slate-200 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400">
                     <tr>
+                        <th class="px-4 py-3 font-semibold">No</th>
                         <th class="px-4 py-3 font-semibold">NIS</th>
                         <th class="px-4 py-3 font-semibold">Nama Santri</th>
                         <th class="px-4 py-3 font-semibold">Kelas</th>
@@ -205,14 +204,22 @@ new #[Title('Santri')] class extends Component {
                 </thead>
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                     @forelse ($this->santris as $santri)
-                        <tr wire:key="santri-{{ $santri->id }}" class="group hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <tr wire:key="santri-{{ $santri->id }}" x-data
+                            x-on:click="$dispatch('open-history-santri', { id: {{ $santri->id }} })"
+                            x-on:keydown.enter.self="$dispatch('open-history-santri', { id: {{ $santri->id }} })"
+                            tabindex="0" role="button" aria-label="Lihat riwayat perizinan {{ $santri->name }}"
+                            class="group cursor-pointer hover:bg-slate-50/70 focus:outline-none focus-visible:bg-sky-50 dark:hover:bg-slate-800/40 dark:focus-visible:bg-slate-800/60">
+                            <td class="px-4 py-3 text-slate-500 dark:text-slate-400">
+                                {{ ($this->santris->firstItem() ?? 1) + $loop->index }}
+                            </td>
                             <td class="px-4 py-3 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                 {{ $santri->nis }}
                             </td>
                             <td class="px-4 py-3">
                                 <div class="font-semibold text-slate-900 dark:text-white">{{ $santri->name }}</div>
                                 <div class="text-[10px] text-slate-500 dark:text-slate-400">
-                                    {{ $santri->birth_place ?? '—' }}@if($santri->birth_date), {{ $santri->birth_date->format('d/m/Y') }}@endif
+                                    {{ $santri->birth_place ?? '—' }}@if($santri->birth_date), {{
+                                    $santri->birth_date->format('d/m/Y') }}@endif
                                 </div>
                             </td>
                             <td class="px-4 py-3">
@@ -239,37 +246,37 @@ new #[Title('Santri')] class extends Component {
                                     <flux:badge size="sm" color="zinc">Nonaktif</flux:badge>
                                 @endif
                             </td>
-                            <td class="px-2 sm:px-3 py-2 text-right">
+                            <td class="px-2 sm:px-3 py-2 text-right" x-on:click.stop x-on:keydown.enter.stop>
                                 @role('admin')
-                                    <flux:dropdown position="bottom" align="end">
-                                        <flux:button size="xs" variant="ghost" icon="ellipsis-horizontal"
-                                            class="!p-1 rounded-full text-slate-400
+                                <flux:dropdown position="bottom" align="end">
+                                    <flux:button size="xs" variant="ghost" icon="ellipsis-horizontal"
+                                        class="!p-1 rounded-full text-slate-400
                                                 hover:bg-slate-100 hover:text-slate-600
                                                 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-300
                                                 hover:scale-110 active:scale-95
                                                 opacity-70 group-hover:opacity-100 transition-all duration-150" />
 
-                                        <flux:menu>
-                                            <flux:menu.item icon="pencil-square" x-data
-                                                x-on:click="$dispatch('open-edit-santri', { id: {{ $santri->id }} })">
-                                                Ubah
-                                            </flux:menu.item>
-                                            <flux:menu.separator />
-                                            <flux:menu.item variant="danger" icon="trash"
-                                                wire:click="delete({{ $santri->id }})"
-                                                wire:confirm="Hapus data santri '{{ $santri->name }}'?">
-                                                Hapus
-                                            </flux:menu.item>
-                                        </flux:menu>
-                                    </flux:dropdown>
-                                @else
-                                    <span class="text-[11px] text-slate-400">—</span>
-                                @endrole
-                            </td>
+                                    <flux:menu>
+                                        <flux:menu.item icon="pencil-square" x-data
+                                            x-on:click="$dispatch('open-edit-santri', { id: {{ $santri->id }} })">
+                                            Ubah
+                                        </flux:menu.item>
+                                        <flux:menu.separator />
+                                        <flux:menu.item variant="danger" icon="trash"
+                                            wire:click="delete({{ $santri->id }})"
+                                            wire:confirm="Hapus data santri '{{ $santri->name }}'?">
+                                            Hapus
+                                        </flux:menu.item>
+                                    </flux:menu>
+                                </flux:dropdown>
+                    @else
+                        <span class="text-[11px] text-slate-400">—</span>
+                        @endrole
+                        </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="7" class="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
+                            <td colspan="8" class="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
                                 Belum ada data santri.
                             </td>
                         </tr>
@@ -290,4 +297,6 @@ new #[Title('Santri')] class extends Component {
     <livewire:master.santris.edit wire:key="modal-edit-santri" />
     <livewire:master.santris.import wire:key="modal-import-santri" />
     <livewire:master.santris.import-progress wire:key="modal-import-progress" />
+    <livewire:master.santris.history wire:key="modal-history-santri" />
+
 </div>

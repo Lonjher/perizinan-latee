@@ -22,6 +22,8 @@ new #[Title('Surat Izin Santri')]
 
     public string $statusFilter = ''; // '' | 'valid' | 'revoked'
 
+    public string $printFilter = ''; // '' | 'printed' | 'unprinted'
+
     // Properti modal Export (multi-sekolah dengan antrean chunk)
     public bool $showExportModal = false;
 
@@ -57,9 +59,14 @@ new #[Title('Surat Izin Santri')]
         $this->resetPage();
     }
 
+    public function updatedPrintFilter(): void
+    {
+        $this->resetPage();
+    }
+
     public function resetFilters(): void
     {
-        $this->reset(['search', 'institutionFilter', 'statusFilter']);
+        $this->reset(['search', 'institutionFilter', 'statusFilter', 'printFilter']);
         $this->resetPage();
     }
 
@@ -119,10 +126,8 @@ new #[Title('Surat Izin Santri')]
             return [];
         }
 
-        return PermissionLetter::query()
+        return app(PermissionLetterService::class)->queryActiveLettersForDate($this->exportEffectiveDate)
             ->selectRaw('formal_institution_id, COUNT(*) as total')
-            ->whereDate('effective_date', $this->exportEffectiveDate)
-            ->where('status', true)
             ->groupBy('formal_institution_id')
             ->pluck('total', 'formal_institution_id')
             ->all();
@@ -135,10 +140,8 @@ new #[Title('Surat Izin Santri')]
             return 0;
         }
 
-        return PermissionLetter::query()
+        return app(PermissionLetterService::class)->queryActiveLettersForDate($this->exportEffectiveDate)
             ->whereIn('formal_institution_id', $this->exportInstitutionIds)
-            ->whereDate('effective_date', $this->exportEffectiveDate)
-            ->where('status', true)
             ->count();
     }
 
@@ -157,10 +160,8 @@ new #[Title('Surat Izin Santri')]
         ]);
 
         // Hanya antrekan sekolah yang benar-benar punya surat valid pada tanggal tersebut
-        $this->exportQueue = PermissionLetter::query()
+        $this->exportQueue = app(PermissionLetterService::class)->queryActiveLettersForDate($this->exportEffectiveDate)
             ->whereIn('formal_institution_id', $this->exportInstitutionIds)
-            ->whereDate('effective_date', $this->exportEffectiveDate)
-            ->where('status', true)
             ->distinct()
             ->pluck('formal_institution_id')
             ->map(fn ($id) => (int) $id)
@@ -295,6 +296,8 @@ new #[Title('Surat Izin Santri')]
             ->when($this->institutionFilter !== '', fn ($q) => $q->where('formal_institution_id', $this->institutionFilter))
             ->when($this->statusFilter === 'valid', fn ($q) => $q->where('status', true))
             ->when($this->statusFilter === 'revoked', fn ($q) => $q->where('status', false))
+            ->when($this->printFilter === 'printed', fn ($q) => $q->where('print_count', '>', 0))
+            ->when($this->printFilter === 'unprinted', fn ($q) => $q->where('print_count', 0))
             ->orderByDesc('status')
             ->orderByDesc('effective_date')
             ->latest()
@@ -381,7 +384,15 @@ new #[Title('Surat Izin Santri')]
                 </flux:select>
             </div>
 
-            @if ($search !== '' || $institutionFilter !== '' || $statusFilter !== '')
+            <div class="w-full sm:w-40">
+                <flux:select wire:model.live="printFilter" size="sm">
+                    <flux:select.option value="">Semua Status Cetak</flux:select.option>
+                    <flux:select.option value="printed">Sudah Dicetak</flux:select.option>
+                    <flux:select.option value="unprinted">Belum Dicetak</flux:select.option>
+                </flux:select>
+            </div>
+
+            @if ($search !== '' || $institutionFilter !== '' || $statusFilter !== '' || $printFilter !== '')
                 <flux:button variant="ghost" size="xs" icon="x-mark" wire:click="resetFilters">
                     Reset
                 </flux:button>

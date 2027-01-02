@@ -11,6 +11,7 @@ use Livewire\Attributes\Computed;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
+use App\Enums\RegulationStatus;
 
 new class extends Component {
     use WithFileUploads;
@@ -77,7 +78,19 @@ new class extends Component {
         }
 
         return SantriPermission::query()
-            ->with(['santri:id,name,nis,area_id,formal_institution_class_id', 'santri.area:id,name', 'santri.formalInstitutionClass:id,name'])
+            ->with([
+                'santri:id,name,nis,area_id,formal_institution_class_id',
+                'santri.area:id,name',
+                'santri.formalInstitutionClass:id,name',
+            ])
+            ->where('permission_status', false)
+            ->whereNull('actual_finished_date')
+            ->where('regulation_status', RegulationStatus::AKTIF()->value)
+            ->where(function ($query): void {
+                $query->where('is_sick', false)
+                    ->orWhereNull('is_sick')
+                    ->orWhere('is_home', true);
+            })
             ->whereHas('santri', function ($q) use ($keyword): void {
                 $q->where('name', 'like', '%' . $keyword . '%')
                     ->orWhere('nis', 'like', '%' . $keyword . '%');

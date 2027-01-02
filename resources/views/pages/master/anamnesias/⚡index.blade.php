@@ -132,6 +132,7 @@ new #[Title('Anamnesa')] class extends Component {
                 <thead
                     class="border-b border-slate-200 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400">
                     <tr>
+                        <th class="w-12 px-4 py-3 font-semibold text-center">No</th>
                         <th class="px-4 py-3 font-semibold">Nama Anamnesa</th>
                         <th class="px-4 py-3 font-semibold text-right">Aksi</th>
                     </tr>
@@ -139,6 +140,9 @@ new #[Title('Anamnesa')] class extends Component {
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                     @forelse ($this->anamnesias as $anamnesia)
                         <tr wire:key="anam-{{ $anamnesia->id }}" class="group hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                            <td class="px-4 py-3 text-center font-mono text-[11px] text-slate-400">
+                                {{ ($this->anamnesias->firstItem() ?? 1) + $loop->index }}
+                            </td>
                             <td class="px-4 py-3 font-semibold text-slate-900 dark:text-white">
                                 {{ $anamnesia->name }}
                             </td>
@@ -168,7 +172,7 @@ new #[Title('Anamnesa')] class extends Component {
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="2" class="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
+                            <td colspan="3" class="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
                                 Belum ada data anamnesa.
                             </td>
                         </tr>

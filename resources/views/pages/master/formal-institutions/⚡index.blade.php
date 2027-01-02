@@ -133,6 +133,7 @@ new #[Title('Lembaga Formal')]
                 <thead
                     class="border-b border-slate-200 bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400">
                     <tr>
+                        <th class="w-12 px-4 py-3 font-semibold text-center">No</th>
                         <th class="px-4 py-3 font-semibold">Nama Lembaga</th>
                         <th class="px-4 py-3 font-semibold">Slug</th>
                         <th class="px-4 py-3 font-semibold">Jumlah Kelas</th>
@@ -143,6 +144,9 @@ new #[Title('Lembaga Formal')]
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                     @forelse ($this->institutions as $institution)
                         <tr wire:key="inst-{{ $institution->id }}" class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                            <td class="px-4 py-3 text-center font-mono text-[11px] text-slate-400">
+                                {{ ($this->institutions->firstItem() ?? 1) + $loop->index }}
+                            </td>
                             <td class="px-4 py-3 font-semibold text-slate-900 dark:text-white">
                                 {{ $institution->name }}
                             </td>
@@ -185,7 +189,7 @@ new #[Title('Lembaga Formal')]
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="5" class="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
+                            <td colspan="6" class="px-4 py-10 text-center text-slate-500 dark:text-slate-400">
                                 Belum ada data lembaga formal.
                             </td>
                         </tr>

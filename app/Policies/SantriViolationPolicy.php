@@ -37,6 +37,16 @@ class SantriViolationPolicy
             || ($user->hasRole('kamtib') && $user->can('violations.verify'));
     }
 
+    public function rollback(User $user, SantriViolation $violation): bool
+    {
+        if (! $violation->is_verified) {
+            return false;
+        }
+
+        return $user->hasRole('admin')
+            || ($user->hasRole('kamtib') && $user->can('violations.verify'));
+    }
+
     public function delete(User $user, SantriViolation $violation): bool
     {
         return $user->hasRole('admin');
